@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -363,6 +364,19 @@ class AccountServiceTest {
         assertThat(changes.get(AccountColumn.PAYMENT_DUE_DAY)).isNull();
         assertThat(changes.get(AccountColumn.CLOSING_DAY)).isNull();
         assertThat(response.creditLimit()).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   ", "\u001F", " \t\n "})
+    void updateRejectsNameThatIsEmptyAfterTrim(String name) {
+        UUID accountId = UUID.randomUUID();
+        givenExisting(checking(accountId, UUID.randomUUID()));
+
+        assertThatThrownBy(() -> accountService.update(accountId,
+                new AccountPatchRequest(name, null, null, null, null, null, null, null)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Account name must not be blank");
+        verify(accountRepository, never()).updateColumns(any(), any(), any());
     }
 
     @Test

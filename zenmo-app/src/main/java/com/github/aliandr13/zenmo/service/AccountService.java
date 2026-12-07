@@ -154,8 +154,15 @@ public class AccountService {
         boolean leavesCredit = existing.getType() == AccountType.CREDIT && type != AccountType.CREDIT;
         BigDecimal creditLimit = request.creditLimit() != null ? request.creditLimit()
                 : leavesCredit ? null : existing.getCreditLimit();
+        String name = existing.getName();
+        if (request.name() != null) {
+            name = StringUtils.trimToEmpty(request.name());
+            if (name.isEmpty()) {
+                throw rejected("update", id, new IllegalArgumentException("Account name must not be blank"));
+            }
+        }
         return existing.toBuilder()
-                .name(request.name() != null ? StringUtils.trimToEmpty(request.name()) : existing.getName())
+                .name(name)
                 .type(type)
                 .currency(request.currency() != null ? request.currency() : existing.getCurrency())
                 .creditLimit(creditLimit)

@@ -236,13 +236,31 @@ class AccountControllerIT {
     }
 
     @Test
-    void blankNameIsRejectedWith400() {
+    void nameThatIsEmptyAfterTrimIsRejectedWith400() {
         String token = loginAndGetToken();
         AccountResponse own = create(token, request("Main", CHECKING));
 
         assertThatThrownBy(() -> update(token, own.id(), rename("   ")))
                 .isInstanceOf(HttpClientErrorException.BadRequest.class);
+        assertThatThrownBy(() -> update(token, own.id(), rename("\u001F")))
+                .isInstanceOf(HttpClientErrorException.BadRequest.class);
         assertThat(get(token, own.id()).name()).isEqualTo("Main");
+    }
+
+    @Test
+    void currencyThatIsNotThreeLettersIsRejectedWith400() {
+        String token = loginAndGetToken();
+        AccountResponse own = create(token, request("Main", CHECKING));
+
+        for (String currency : List.of("   ", "U$D", "US", "USDX")) {
+            assertThatThrownBy(() -> update(token, own.id(),
+                    new AccountPatchRequest(null, null, currency, null, null, null, null, null)))
+                    .isInstanceOf(HttpClientErrorException.BadRequest.class);
+            assertThatThrownBy(() -> create(token,
+                    new AccountRequest("Other", CHECKING, currency, null, null, null, null, null)))
+                    .isInstanceOf(HttpClientErrorException.BadRequest.class);
+        }
+        assertThat(get(token, own.id()).currency()).isEqualTo("USD");
     }
 
     @Test
