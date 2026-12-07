@@ -12,7 +12,7 @@ import lombok.NoArgsConstructor;
  * Account domain object (plain POJO).
  */
 @Data
-@Builder
+@Builder(toBuilder = true)
 @NoArgsConstructor
 @AllArgsConstructor
 public class Account {

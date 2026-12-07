@@ -1,8 +1,10 @@
 package com.github.aliandr13.zenmo.repository;
 
 import com.github.aliandr13.zenmo.account.Account;
+import com.github.aliandr13.zenmo.account.AccountColumn;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -36,12 +38,15 @@ public interface AccountRepository {
     void save(Account account);
 
     /**
-     * Updates an existing account (row must belong to the account's user).
+     * Updates only the given columns of an account (row must belong to the user), in one {@code UPDATE}. A
+     * {@code null} value sets the column to NULL; {@link Enum} values are stored by name.
      *
+     * @param changes the columns to set and their new values; must not be empty
      * @return number of rows updated (0 when the account does not exist for the user)
+     * @throws IllegalArgumentException if {@code changes} is empty
      * @throws org.springframework.dao.DuplicateKeyException if another account of the user has this name and type
      */
-    int update(Account account);
+    int updateColumns(UUID id, UUID userId, Map<AccountColumn, ?> changes);
 
     /**
      * Atomically adds {@code delta} to the account's current balance (negative delta decreases it).

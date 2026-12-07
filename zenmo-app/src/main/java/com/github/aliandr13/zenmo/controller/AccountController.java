@@ -1,5 +1,6 @@
 package com.github.aliandr13.zenmo.controller;
 
+import com.github.aliandr13.zenmo.account.dto.AccountPatchRequest;
 import com.github.aliandr13.zenmo.account.dto.AccountRequest;
 import com.github.aliandr13.zenmo.account.dto.AccountResponse;
 import com.github.aliandr13.zenmo.service.AccountService;
@@ -9,9 +10,9 @@ import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -57,11 +58,11 @@ public class AccountController {
     }
 
     /**
-     * Updates an existing account.
+     * Partially updates an account: only the fields present in the body are changed.
      */
-    @PutMapping("/{id}")
+    @PatchMapping("/{id}")
     public ResponseEntity<AccountResponse> update(
-            @PathVariable UUID id, @Valid @RequestBody AccountRequest request) {
+            @PathVariable UUID id, @Valid @RequestBody AccountPatchRequest request) {
         return ResponseEntity.ok(accountService.update(id, request));
     }
 
