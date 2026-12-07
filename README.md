@@ -162,9 +162,9 @@ Request body (`POST`; for `PATCH` see below):
 
 | Field              | Type    | Required | Notes                                          |
 |--------------------|---------|----------|------------------------------------------------|
-| `name`             | string  | Yes      | Max 200 chars; trimmed; unique per user + type, ignoring case (else `409`) |
+| `name`             | string  | Yes      | Max 200 chars; trimmed, must not be empty after trimming; unique per user + type, ignoring case (else `409`) |
 | `type`             | enum    | Yes      | `CHECKING`, `CASH`, `SAVINGS`, `CREDIT`        |
-| `currency`         | string  | Yes      | 3-letter code                                  |
+| `currency`         | string  | Yes      | 3 letters `A`–`Z`, any case (e.g. `USD`); else `400` |
 | `creditLimit`      | decimal | No       |                                                |
 | `currentBalance`   | decimal | No       | Defaults to `0`. For `CREDIT`, negative = owed |
 | `statementBalance` | decimal | No       | Defaults to `0`                                |
@@ -173,7 +173,7 @@ Request body (`POST`; for `PATCH` see below):
 
 `PATCH /api/accounts/{id}` takes the same fields, all optional: send only what changes. A missing or `null` field
 keeps the stored value, so a balance changed by a transaction meanwhile is never overwritten by an edit that didn't
-touch it. Present fields are validated as above (`name` must not be blank). The merged account must be valid: switching
+touch it. Present fields are validated as above (e.g. a `name` that is empty after trimming → `400`). The merged account must be valid: switching
 to `CREDIT` needs both days (sent now or already stored); switching away from `CREDIT` clears the days and, unless a new
 one is sent, the credit limit. Only columns whose value really changes are written (amounts compare by value, so
 `100` equals `100.00`); a PATCH that changes nothing writes nothing. To clear a statement balance, send `0`. `PUT` is
