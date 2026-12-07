@@ -1,5 +1,5 @@
-# Maven build/test on every push and PR to main; Docker images publish to GHCR only after
-# a successful build on main (same workflow run, sequential jobs). After publishing, old image versions
+# Maven build/test on every push to main and on every PR (any base branch, so stacked PRs are built too);
+# Docker images publish to GHCR only after a successful build on main (same workflow run, sequential jobs). After publishing, old image versions
 # are pruned so only the 5 latest of each package remain.
 
 # This workflow uses actions that are not certified by GitHub.
@@ -12,14 +12,45 @@ on:
   push:
     branches: [ "main" ]
   pull_request:
-    branches: [ "main" ]
 
 concurrency:
   group: zenmo-ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Cancel superseded PR runs only: cancelling a main run could stop publish between the API and migrate image pushes.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # runs PR code: keep the token read-only
+
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6
+        with:
+          java-version: "25"
+          distribution: "temurin"
+          cache: maven
+      - name: Build with Maven
+        run: mvn -B clean install
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports
+          path: |
+            */target/surefire-reports
+            */target/failsafe-reports
+            */target/site/jacoco
+            */target/pit-reports
+          if-no-files-found: ignore
+          retention-days: 7
+
+  dependency-graph:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write # dependency graph submission API
@@ -32,9 +63,6 @@ jobs:
           java-version: "25"
           distribution: "temurin"
           cache: maven
-      - name: Build with Maven
-        run: mvn -B clean install --file pom.xml
-
       - name: Update dependency graph
         uses: advanced-security/maven-dependency-submission-action@v6.0.1
 
