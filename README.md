@@ -166,8 +166,8 @@ Request body:
 | `type`             | enum    | Yes      | `CHECKING`, `CASH`, `SAVINGS`, `CREDIT`        |
 | `currency`         | string  | Yes      | 3-letter code                                  |
 | `creditLimit`      | decimal | No       |                                                |
-| `currentBalance`   | decimal | No       | Defaults to `0`. For `CREDIT`, negative = owed |
-| `statementBalance` | decimal | No       | Defaults to `0`                                |
+| `currentBalance`   | decimal | No       | For `CREDIT`, negative = owed. Create: defaults to `0`. Update: omitted/`null` keeps the stored balance (so balance changes from transactions aren't overwritten) |
+| `statementBalance` | decimal | No       | Create: defaults to `0`. Update: omitted/`null` keeps the stored value |
 | `paymentDueDay`    | integer | `CREDIT` | 1–31; required for `CREDIT`, must be empty otherwise |
 | `closingDay`       | integer | `CREDIT` | 1–31; required for `CREDIT`, must be empty otherwise |
 
