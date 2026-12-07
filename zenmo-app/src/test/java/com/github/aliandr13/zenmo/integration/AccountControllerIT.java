@@ -1,6 +1,7 @@
 package com.github.aliandr13.zenmo.integration;
 
 import com.github.aliandr13.zenmo.account.AccountType;
+import com.github.aliandr13.zenmo.account.dto.AccountPatchRequest;
 import com.github.aliandr13.zenmo.account.dto.AccountRequest;
 import com.github.aliandr13.zenmo.account.dto.AccountResponse;
 import com.github.aliandr13.zenmo.auth.dto.LoginRequest;
@@ -93,10 +94,9 @@ class AccountControllerIT {
         assertThat(list).hasSize(1);
         assertThat(list.getFirst().id()).isEqualTo(created.id());
 
-        // UPDATE account (balances omitted in body — should stay as create defaults)
-        AccountRequest update =
-                new AccountRequest("Renamed Checking", CHECKING, "USD", null, null, null, null, null);
-        AccountResponse updated = client.put()
+        // PATCH account: only the name; everything else keeps its stored value
+        AccountPatchRequest update = rename("Renamed Checking");
+        AccountResponse updated = client.patch()
                 .uri(base() + "/api/accounts/" + created.id())
                 .contentType(MediaType.APPLICATION_JSON)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
@@ -105,6 +105,8 @@ class AccountControllerIT {
                 .body(AccountResponse.class);
 
         assertThat(updated.name()).isEqualTo("Renamed Checking");
+        assertThat(updated.type()).isEqualTo(CHECKING);
+        assertThat(updated.currency()).isEqualTo(created.currency());
         assertThat(updated.currentBalance()).isEqualByComparingTo(created.currentBalance());
         assertThat(updated.statementBalance()).isEqualByComparingTo(created.statementBalance());
 
@@ -165,6 +167,10 @@ class AccountControllerIT {
         return new AccountRequest(name, type, "USD", null, null, null, null, null);
     }
 
+    private static AccountPatchRequest rename(String name) {
+        return new AccountPatchRequest(name, null, null, null, null, null, null, null);
+    }
+
     private static void assertConflict(Throwable e) {
         assertThat(e).isInstanceOf(HttpClientErrorException.Conflict.class);
         assertThat(((HttpClientErrorException) e).getResponseBodyAsString())
@@ -179,13 +185,8 @@ class AccountControllerIT {
 
         assertThatThrownBy(() -> create(token, request("Wallet", CHECKING)))
                 .satisfies(AccountControllerIT::assertConflict);
-        assertThatThrownBy(() -> IntegrationTestRestClient.create().put()
-                .uri(base() + "/api/accounts/" + cash.id())
-                .contentType(MediaType.APPLICATION_JSON)
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
-                .body(request("Wallet", CHECKING))
-                .retrieve()
-                .toBodilessEntity())
+        assertThatThrownBy(() -> update(token, cash.id(),
+                new AccountPatchRequest(null, CHECKING, null, null, null, null, null, null)))
                 .satisfies(AccountControllerIT::assertConflict);
         assertThat(get(token, cash.id()).type()).isEqualTo(CASH);
     }
@@ -230,26 +231,55 @@ class AccountControllerIT {
         AccountResponse own = create(token, request("Main", CHECKING));
         delete(token, own.id());
 
-        assertThatThrownBy(() -> update(token, own.id(), request("Renamed", CHECKING)))
+        assertThatThrownBy(() -> update(token, own.id(), rename("Renamed")))
                 .isInstanceOf(HttpClientErrorException.NotFound.class);
     }
 
+    @Test
+    void blankNameIsRejectedWith400() {
+        String token = loginAndGetToken();
+        AccountResponse own = create(token, request("Main", CHECKING));
+
+        assertThatThrownBy(() -> update(token, own.id(), rename("   ")))
+                .isInstanceOf(HttpClientErrorException.BadRequest.class);
+        assertThat(get(token, own.id()).name()).isEqualTo("Main");
+    }
+
+    @Test
+    void putIsNotAllowed() {
+        String token = loginAndGetToken();
+        AccountResponse own = create(token, request("Main", CHECKING));
+
+        assertThatThrownBy(() -> IntegrationTestRestClient.create().put()
+                .uri(base() + "/api/accounts/" + own.id())
+                .contentType(MediaType.APPLICATION_JSON)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .body(request("Renamed", CHECKING))
+                .retrieve()
+                .toBodilessEntity())
+                .isInstanceOfSatisfying(HttpClientErrorException.class, e -> {
+                    assertThat(e.getStatusCode().value()).isEqualTo(405);
+                    assertThat(e.getResponseHeaders().getFirst(HttpHeaders.ALLOW)).contains("PATCH");
+                });
+        assertThat(get(token, own.id()).name()).isEqualTo("Main");
+    }
+
     /**
-     * ZEN-045: an account PUT that keeps the balance ({@code currentBalance} null) must not overwrite balance changes
-     * of POSTED transactions created at the same moment.
+     * ZEN-045/047: an account PATCH without a balance must not overwrite balance changes of POSTED transactions created
+     * at the same moment. Each rename uses a new name, so every PATCH really writes.
      */
     @Test
     void concurrentUpdatesDoNotLoseBalanceChangesOfPostedTransactions() throws Exception {
         String token = loginAndGetToken();
         AccountResponse account = create(token,
                 new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null, null));
-        AccountRequest rename = request("Checking", CHECKING);
         TransactionRequest purchase = new TransactionRequest(account.id(), null, LocalDate.now(), LocalDate.now(),
                 new BigDecimal("-10.00"), "USD", null, null, TransactionStatus.POSTED);
         int pairs = 20;
 
         List<Runnable> calls = new ArrayList<>();
         for (int i = 0; i < pairs; i++) {
+            AccountPatchRequest rename = rename("Checking " + i);
             calls.add(() -> update(token, account.id(), rename));
             calls.add(() -> createTransaction(token, purchase));
         }
@@ -260,8 +290,8 @@ class AccountControllerIT {
                         BigDecimal.valueOf(pairs))));
     }
 
-    private AccountResponse update(String token, UUID id, AccountRequest request) {
-        return IntegrationTestRestClient.create().put()
+    private AccountResponse update(String token, UUID id, AccountPatchRequest request) {
+        return IntegrationTestRestClient.create().patch()
                 .uri(base() + "/api/accounts/" + id)
                 .contentType(MediaType.APPLICATION_JSON)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)

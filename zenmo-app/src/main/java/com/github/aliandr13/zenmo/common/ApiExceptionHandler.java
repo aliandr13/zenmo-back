@@ -17,6 +17,7 @@ import org.springframework.security.authentication.AuthenticationCredentialsNotF
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -155,6 +156,21 @@ public class ApiExceptionHandler {
         log.warn("Lock conflict at {}: {}", request.getRequestURI(), ex.getMostSpecificCause().getMessage());
         return error(HttpStatus.CONFLICT, "The data was changed by another request at the same time. Please retry.",
                 request.getRequestURI(), null);
+    }
+
+    /**
+     * Handles a request with an HTTP method the endpoint doesn't support (e.g. {@code PUT} on an account, which is
+     * updated with {@code PATCH}): 405 with an {@code Allow} header instead of a 500.
+     */
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiError> handleMethodNotSupported(
+            HttpRequestMethodNotSupportedException ex, HttpServletRequest request) {
+        log.warn("Method {} not supported at {}", ex.getMethod(), request.getRequestURI());
+        ResponseEntity<ApiError> response = error(HttpStatus.METHOD_NOT_ALLOWED, ex.getMessage(),
+                request.getRequestURI(), null);
+        return ResponseEntity.status(response.getStatusCode())
+                .headers(ex.getHeaders())
+                .body(response.getBody());
     }
 
     /**

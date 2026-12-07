@@ -1,7 +1,9 @@
 package com.github.aliandr13.zenmo.service;
 
 import com.github.aliandr13.zenmo.account.Account;
+import com.github.aliandr13.zenmo.account.AccountColumn;
 import com.github.aliandr13.zenmo.account.AccountType;
+import com.github.aliandr13.zenmo.account.dto.AccountPatchRequest;
 import com.github.aliandr13.zenmo.account.dto.AccountRequest;
 import com.github.aliandr13.zenmo.account.dto.AccountResponse;
 import com.github.aliandr13.zenmo.common.ConflictException;
@@ -14,8 +16,10 @@ import com.github.aliandr13.zenmo.utils.StringUtils;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
@@ -77,7 +81,8 @@ public class AccountService {
     public AccountResponse create(AccountRequest request) {
         CurrentUser user = authFacade.currentUser();
         log.info("Account create requested: type={}, currency={}", request.type(), request.currency());
-        CreditSchedule schedule = creditSchedule("create", null, request);
+        CreditSchedule schedule = creditSchedule("create", null, request.type(), request.paymentDueDay(),
+                request.closingDay());
         Account account = Account.builder()
                 .id(UUID.randomUUID())
                 .userId(user.userId())
@@ -106,51 +111,87 @@ public class AccountService {
     }
 
     /**
-     * Updates an existing account for the current user. The name is trimmed and checked for duplicates like on
-     * {@link #create}.
+     * Partially updates an account of the current user ({@code PATCH}): a {@code null} field of the request keeps the
+     * stored value. The name is trimmed and checked for duplicates like on {@link #create}. The merged account must be
+     * valid as a whole (e.g. switching to CREDIT needs both statement days, given now or already stored); leaving
+     * CREDIT clears the days and, unless a new one is given, the credit limit.
      *
-     * <p>The row is locked while it is read, so a POSTED transaction that changes the balance at the same moment
-     * waits and is applied on top of the update instead of being overwritten by the balance read here.
+     * <p>Only the columns whose value really changes are written, in one {@code UPDATE}; a request that changes nothing
+     * writes nothing. The row is locked while it is read, so a POSTED transaction that changes the balance at the same
+     * moment waits and is applied on top of the update.
      */
     @Transactional
-    public AccountResponse update(UUID id, AccountRequest request) {
+    public AccountResponse update(UUID id, AccountPatchRequest request) {
         CurrentUser user = authFacade.currentUser();
-        log.info("Account update requested: id={}, type={}, currency={}", id, request.type(), request.currency());
+        log.info("Account update requested: id={}", id);
         Account existing = accountRepository.findByIdAndUserIdForUpdate(id, user.userId())
                 .orElseThrow(() -> rejected("update", id, new NotFoundException("Account not found")));
-        CreditSchedule schedule = creditSchedule("update", id, request);
-        Account merged = Account.builder()
-                .id(existing.getId())
-                .userId(existing.getUserId())
-                .name(StringUtils.trimToEmpty(request.name()))
-                .type(request.type())
-                .currency(request.currency())
-                .creditLimit(request.creditLimit())
-                .currentBalance(
-                        request.currentBalance() != null
-                                ? request.currentBalance()
-                                : existing.getCurrentBalance())
-                .statementBalance(
-                        request.statementBalance() != null
-                                ? request.statementBalance()
-                                : existing.getStatementBalance())
-                .paymentDueDay(schedule.paymentDueDay())
-                .closingDay(schedule.closingDay())
-                .archived(existing.isArchived())
-                .createdAt(existing.getCreatedAt())
-                .build();
+        Account merged = merge(id, existing, request);
+        Map<AccountColumn, Object> changes = changedColumns(existing, merged);
+        if (changes.isEmpty()) {
+            log.info("Account update done: id={}, nothing changed", id);
+            return AccountResponse.from(existing, pendingTotal(user, id));
+        }
         int updated;
         try {
-            updated = accountRepository.update(merged);
+            updated = accountRepository.updateColumns(id, user.userId(), changes);
         } catch (DuplicateKeyException e) {
             throw rejected("update", id, new ConflictException(DUPLICATE_NAME, e));
         }
         if (updated == 0) {
             throw rejected("update", id, new NotFoundException("Account not found"));
         }
-        log.info("Account updated: id={}, type={} -> {}, currency={} -> {}", id, existing.getType(),
-                merged.getType(), existing.getCurrency(), merged.getCurrency());
+        log.info("Account updated: id={}, changed={}", id, changes.keySet());
         return AccountResponse.from(merged, pendingTotal(user, id));
+    }
+
+    /** Applies the non-null fields of {@code request} to {@code existing} and validates the result. */
+    private static Account merge(UUID id, Account existing, AccountPatchRequest request) {
+        AccountType type = request.type() != null ? request.type() : existing.getType();
+        CreditSchedule schedule = creditSchedule("update", id, type,
+                request.paymentDueDay() != null ? request.paymentDueDay() : existing.getPaymentDueDay(),
+                request.closingDay() != null ? request.closingDay() : existing.getClosingDay());
+        boolean leavesCredit = existing.getType() == AccountType.CREDIT && type != AccountType.CREDIT;
+        BigDecimal creditLimit = request.creditLimit() != null ? request.creditLimit()
+                : leavesCredit ? null : existing.getCreditLimit();
+        return existing.toBuilder()
+                .name(request.name() != null ? StringUtils.trimToEmpty(request.name()) : existing.getName())
+                .type(type)
+                .currency(request.currency() != null ? request.currency() : existing.getCurrency())
+                .creditLimit(creditLimit)
+                .currentBalance(request.currentBalance() != null
+                        ? request.currentBalance() : existing.getCurrentBalance())
+                .statementBalance(request.statementBalance() != null
+                        ? request.statementBalance() : existing.getStatementBalance())
+                .paymentDueDay(schedule.paymentDueDay())
+                .closingDay(schedule.closingDay())
+                .build();
+    }
+
+    /** The columns whose value differs between {@code before} and {@code after}, with the new values. */
+    static Map<AccountColumn, Object> changedColumns(Account before, Account after) {
+        Map<AccountColumn, Object> changes = new EnumMap<>(AccountColumn.class);
+        putIfChanged(changes, AccountColumn.NAME, before.getName(), after.getName());
+        putIfChanged(changes, AccountColumn.TYPE, before.getType(), after.getType());
+        putIfChanged(changes, AccountColumn.CURRENCY, before.getCurrency(), after.getCurrency());
+        putIfChanged(changes, AccountColumn.CREDIT_LIMIT, before.getCreditLimit(), after.getCreditLimit());
+        putIfChanged(changes, AccountColumn.CURRENT_BALANCE, before.getCurrentBalance(), after.getCurrentBalance());
+        putIfChanged(changes, AccountColumn.STATEMENT_BALANCE, before.getStatementBalance(),
+                after.getStatementBalance());
+        putIfChanged(changes, AccountColumn.PAYMENT_DUE_DAY, before.getPaymentDueDay(), after.getPaymentDueDay());
+        putIfChanged(changes, AccountColumn.CLOSING_DAY, before.getClosingDay(), after.getClosingDay());
+        return changes;
+    }
+
+    /** Puts {@code after} if it differs from {@code before}; amounts are compared by value (100 equals 100.00). */
+    private static void putIfChanged(Map<AccountColumn, Object> changes, AccountColumn column, Object before,
+                                     Object after) {
+        boolean same = before instanceof BigDecimal b && after instanceof BigDecimal a
+                ? b.compareTo(a) == 0
+                : Objects.equals(before, after);
+        if (!same) {
+            changes.put(column, after);
+        }
     }
 
     /**
@@ -173,10 +214,11 @@ public class AccountService {
     private record CreditSchedule(Integer paymentDueDay, Integer closingDay) {
     }
 
-    /** {@link #resolveCreditSchedule} for a request; an invalid schedule is logged as a rejection. */
-    private static CreditSchedule creditSchedule(String operation, UUID id, AccountRequest request) {
+    /** {@link #resolveCreditSchedule}; an invalid schedule is logged as a rejection. */
+    private static CreditSchedule creditSchedule(String operation, UUID id, AccountType type, Integer paymentDueDay,
+                                                 Integer closingDay) {
         try {
-            return resolveCreditSchedule(request.type(), request.paymentDueDay(), request.closingDay());
+            return resolveCreditSchedule(type, paymentDueDay, closingDay);
         } catch (IllegalArgumentException e) {
             throw rejected(operation, id, e);
         }

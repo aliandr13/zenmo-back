@@ -1,11 +1,15 @@
 package com.github.aliandr13.zenmo.repository;
 
 import com.github.aliandr13.zenmo.account.Account;
+import com.github.aliandr13.zenmo.account.AccountColumn;
 import com.github.aliandr13.zenmo.account.AccountType;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.StringJoiner;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -30,13 +34,8 @@ public class AccountJdbcRepository implements AccountRepository {
                                  payment_due_day, closing_day, archived, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """;
-    private static final String UPDATE =
-            """
-            UPDATE account
-            SET name = ?, type = ?, currency = ?, credit_limit = ?, current_balance = ?, statement_balance = ?,
-                payment_due_day = ?, closing_day = ?, archived = ?
-            WHERE id = ? AND user_id = ?
-            """;
+    /** {@code %s} is the SET list built by {@link #updateColumns} from fixed {@link AccountColumn} names. */
+    private static final String UPDATE_COLUMNS = "UPDATE account SET %s WHERE id = ? AND user_id = ?";
     private static final String ADJUST_BALANCE =
             "UPDATE account SET current_balance = current_balance + ? WHERE id = ? AND user_id = ?";
 
@@ -78,20 +77,23 @@ public class AccountJdbcRepository implements AccountRepository {
     }
 
     @Override
-    public int update(Account account) {
-        return jdbcTemplate.update(UPDATE,
-                account.getName(),
-                account.getType().name(),
-                account.getCurrency(),
-                account.getCreditLimit(),
-                account.getCurrentBalance(),
-                account.getStatementBalance(),
-                account.getPaymentDueDay(),
-                account.getClosingDay(),
-                account.isArchived(),
-                account.getId(),
-                account.getUserId()
-        );
+    public int updateColumns(UUID id, UUID userId, Map<AccountColumn, ?> changes) {
+        if (changes.isEmpty()) {
+            throw new IllegalArgumentException("No account columns to update");
+        }
+        StringJoiner set = new StringJoiner(", ");
+        List<Object> args = new ArrayList<>(changes.size() + 2);
+        // Enum order whatever the map type, so the same set of columns always gives the same SQL.
+        for (AccountColumn column : AccountColumn.values()) {
+            if (changes.containsKey(column)) {
+                set.add(column.column() + " = ?");
+                Object value = changes.get(column);
+                args.add(value instanceof Enum<?> e ? e.name() : value);
+            }
+        }
+        args.add(id);
+        args.add(userId);
+        return jdbcTemplate.update(UPDATE_COLUMNS.formatted(set), args.toArray());
     }
 
     @Override

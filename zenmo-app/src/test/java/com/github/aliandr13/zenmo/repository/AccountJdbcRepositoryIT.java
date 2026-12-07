@@ -1,12 +1,15 @@
 package com.github.aliandr13.zenmo.repository;
 
 import com.github.aliandr13.zenmo.account.Account;
+import com.github.aliandr13.zenmo.account.AccountColumn;
 import com.github.aliandr13.zenmo.account.AccountType;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
@@ -147,13 +150,19 @@ class AccountJdbcRepositoryIT {
     }
 
     @Test
-    void update_returnsZeroForMissingOrAnotherUsersAccount() {
+    void updateColumns_returnsZeroForMissingOrAnotherUsersAccount() {
         UUID accountId = UUID.randomUUID();
         repository.save(sampleAccountBuilder(accountId, USER_A).name("Mine").build());
 
-        assertThat(repository.update(sampleAccountBuilder(accountId, USER_B).name("Hijacked").build())).isZero();
-        assertThat(repository.update(sampleAccountBuilder(UUID.randomUUID(), USER_A).name("Ghost").build())).isZero();
+        assertThat(repository.updateColumns(accountId, USER_B, Map.of(AccountColumn.NAME, "Hijacked"))).isZero();
+        assertThat(repository.updateColumns(UUID.randomUUID(), USER_A, Map.of(AccountColumn.NAME, "Ghost"))).isZero();
         assertThat(repository.findByIdAndUserId(accountId, USER_A).orElseThrow().getName()).isEqualTo("Mine");
+    }
+
+    @Test
+    void updateColumns_rejectsEmptyChanges() {
+        assertThatThrownBy(() -> repository.updateColumns(UUID.randomUUID(), USER_A, Map.of()))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -167,40 +176,60 @@ class AccountJdbcRepositoryIT {
     }
 
     @Test
-    void update_persistsChanges() {
+    void updateColumns_changesOnlyTheGivenColumns() {
         UUID accountId = UUID.randomUUID();
         Account saved = sampleAccountBuilder(accountId, USER_A)
                 .name("Before")
                 .type(AccountType.CHECKING)
                 .currency("USD")
+                .currentBalance(new BigDecimal("25.00"))
+                .statementBalance(new BigDecimal("30.00"))
                 .build();
         repository.save(saved);
 
-        Account merged = Account.builder()
-                .id(accountId)
-                .userId(USER_A)
-                .name("After")
-                .type(AccountType.SAVINGS)
-                .currency("GBP")
-                .creditLimit(new BigDecimal("1000.00"))
-                .currentBalance(new BigDecimal("25.00"))
-                .statementBalance(new BigDecimal("30.00"))
-                .paymentDueDay(null)
-                .closingDay(null)
-                .archived(false)
-                .createdAt(saved.getCreatedAt())
-                .build();
-        assertThat(repository.update(merged)).isEqualTo(1);
+        assertThat(repository.updateColumns(accountId, USER_A,
+                Map.of(AccountColumn.NAME, "After", AccountColumn.TYPE, AccountType.SAVINGS))).isEqualTo(1);
 
         Account a = repository.findByIdAndUserId(accountId, USER_A).orElseThrow();
         assertThat(a.getName()).isEqualTo("After");
         assertThat(a.getType()).isEqualTo(AccountType.SAVINGS);
-        assertThat(a.getCurrency()).isEqualTo("GBP");
-        assertThat(a.getCreditLimit()).isEqualByComparingTo("1000.00");
+        assertThat(a.getCurrency()).isEqualTo("USD");
         assertThat(a.getCurrentBalance()).isEqualByComparingTo("25.00");
         assertThat(a.getStatementBalance()).isEqualByComparingTo("30.00");
         assertThat(a.getCreatedAt().truncatedTo(ChronoUnit.MILLIS))
                 .isEqualTo(saved.getCreatedAt().truncatedTo(ChronoUnit.MILLIS));
+    }
+
+    @Test
+    void updateColumns_setsAllColumnsIncludingNull() {
+        UUID accountId = UUID.randomUUID();
+        repository.save(sampleAccountBuilder(accountId, USER_A)
+                .type(AccountType.CREDIT)
+                .creditLimit(new BigDecimal("1000.00"))
+                .paymentDueDay(10)
+                .closingDay(5)
+                .build());
+        Map<AccountColumn, Object> changes = new EnumMap<>(AccountColumn.class);
+        changes.put(AccountColumn.NAME, "Renamed");
+        changes.put(AccountColumn.TYPE, AccountType.CHECKING);
+        changes.put(AccountColumn.CURRENCY, "EUR");
+        changes.put(AccountColumn.CREDIT_LIMIT, null);
+        changes.put(AccountColumn.CURRENT_BALANCE, new BigDecimal("12.34"));
+        changes.put(AccountColumn.STATEMENT_BALANCE, new BigDecimal("56.78"));
+        changes.put(AccountColumn.PAYMENT_DUE_DAY, null);
+        changes.put(AccountColumn.CLOSING_DAY, null);
+
+        assertThat(repository.updateColumns(accountId, USER_A, changes)).isEqualTo(1);
+
+        Account a = repository.findByIdAndUserId(accountId, USER_A).orElseThrow();
+        assertThat(a.getName()).isEqualTo("Renamed");
+        assertThat(a.getType()).isEqualTo(AccountType.CHECKING);
+        assertThat(a.getCurrency()).isEqualTo("EUR");
+        assertThat(a.getCreditLimit()).isNull();
+        assertThat(a.getCurrentBalance()).isEqualByComparingTo("12.34");
+        assertThat(a.getStatementBalance()).isEqualByComparingTo("56.78");
+        assertThat(a.getPaymentDueDay()).isNull();
+        assertThat(a.getClosingDay()).isNull();
     }
 
     @Test

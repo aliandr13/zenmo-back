@@ -155,10 +155,10 @@ The refresh token rotates on every refresh; the previous one stops working.
 | `GET`    | `/api/accounts`      | List current user's accounts    |
 | `GET`    | `/api/accounts/{id}` | Get one account                 |
 | `POST`   | `/api/accounts`      | Create account                  |
-| `PUT`    | `/api/accounts/{id}` | Update account                  |
+| `PATCH`  | `/api/accounts/{id}` | Update account (partial)        |
 | `DELETE` | `/api/accounts/{id}` | Delete account                  |
 
-Request body:
+Request body (`POST`; for `PATCH` see below):
 
 | Field              | Type    | Required | Notes                                          |
 |--------------------|---------|----------|------------------------------------------------|
@@ -166,10 +166,18 @@ Request body:
 | `type`             | enum    | Yes      | `CHECKING`, `CASH`, `SAVINGS`, `CREDIT`        |
 | `currency`         | string  | Yes      | 3-letter code                                  |
 | `creditLimit`      | decimal | No       |                                                |
-| `currentBalance`   | decimal | No       | For `CREDIT`, negative = owed. Create: defaults to `0`. Update: omitted/`null` keeps the stored balance (so balance changes from transactions aren't overwritten) |
-| `statementBalance` | decimal | No       | Create: defaults to `0`. Update: omitted/`null` keeps the stored value |
+| `currentBalance`   | decimal | No       | Defaults to `0`. For `CREDIT`, negative = owed |
+| `statementBalance` | decimal | No       | Defaults to `0`                                |
 | `paymentDueDay`    | integer | `CREDIT` | 1–31; required for `CREDIT`, must be empty otherwise |
 | `closingDay`       | integer | `CREDIT` | 1–31; required for `CREDIT`, must be empty otherwise |
+
+`PATCH /api/accounts/{id}` takes the same fields, all optional: send only what changes. A missing or `null` field
+keeps the stored value, so a balance changed by a transaction meanwhile is never overwritten by an edit that didn't
+touch it. Present fields are validated as above (`name` must not be blank). The merged account must be valid: switching
+to `CREDIT` needs both days (sent now or already stored); switching away from `CREDIT` clears the days and, unless a new
+one is sent, the credit limit. Only columns whose value really changes are written (amounts compare by value, so
+`100` equals `100.00`); a PATCH that changes nothing writes nothing. To clear a statement balance, send `0`. `PUT` is
+not supported (`405`).
 
 Response also includes `id`, `archived`, and `createdAt`.
 
