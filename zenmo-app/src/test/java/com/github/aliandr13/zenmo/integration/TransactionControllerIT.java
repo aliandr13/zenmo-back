@@ -8,6 +8,7 @@ import com.github.aliandr13.zenmo.auth.dto.RegisterRequest;
 import com.github.aliandr13.zenmo.auth.dto.TokensResponse;
 import com.github.aliandr13.zenmo.category.dto.CategoryRequest;
 import com.github.aliandr13.zenmo.category.dto.CategoryResponse;
+import com.github.aliandr13.zenmo.support.PostgresTestcontainer;
 import com.github.aliandr13.zenmo.transaction.TransactionStatus;
 import com.github.aliandr13.zenmo.transaction.dto.TransactionRequest;
 import com.github.aliandr13.zenmo.transaction.dto.TransactionResponse;
@@ -24,6 +25,7 @@ import java.util.ArrayList;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -37,6 +39,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ImportTestcontainers(PostgresTestcontainer.class)
 class TransactionControllerIT {
 
     @LocalServerPort

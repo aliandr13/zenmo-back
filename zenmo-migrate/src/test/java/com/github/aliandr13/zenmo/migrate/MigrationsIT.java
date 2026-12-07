@@ -17,8 +17,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Runs all Flyway migrations through {@link MigrateMain} on a real PostgreSQL and checks the Postgres-only parts of
- * the schema that the app's H2 tests can't (partial unique indexes, check constraints, {@code uuidv7()}).
+ * Runs all Flyway migrations through {@link MigrateMain} on a real PostgreSQL and checks the schema constraints
+ * directly (partial unique indexes, check constraints, {@code uuidv7()}). The app's integration tests run on the same
+ * migrations, but only through the API; this is the only test of {@link MigrateMain}.
  * Skipped when Docker isn't available.
  */
 @Testcontainers(disabledWithoutDocker = true)

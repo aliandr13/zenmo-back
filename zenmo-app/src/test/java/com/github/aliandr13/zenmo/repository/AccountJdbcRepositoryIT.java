@@ -3,6 +3,7 @@ package com.github.aliandr13.zenmo.repository;
 import com.github.aliandr13.zenmo.account.Account;
 import com.github.aliandr13.zenmo.account.AccountColumn;
 import com.github.aliandr13.zenmo.account.AccountType;
+import com.github.aliandr13.zenmo.support.PostgresTestcontainer;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -12,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 import org.springframework.dao.DuplicateKeyException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest
+@ImportTestcontainers(PostgresTestcontainer.class)
 @ActiveProfiles("test")
 @Transactional
 class AccountJdbcRepositoryIT {
@@ -46,7 +49,7 @@ class AccountJdbcRepositoryIT {
     private void insertUser(UUID id) {
         jdbcTemplate.update(
                 "INSERT INTO app_user (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)",
-                id.toString(),
+                id,
                 id + "@test.example",
                 "hash",
                 Timestamp.from(Instant.now()));

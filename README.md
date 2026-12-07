@@ -9,13 +9,14 @@ authentication.
 - **PostgreSQL** with plain `JdbcTemplate` repositories (no JPA/ORM — every query is hand-written SQL)
 - **Flyway** migrations via the standalone `zenmo-migrate` module
 - **JWT** (access + refresh tokens, JJWT)
-- **H2** (in-memory, tests only)
+- **Testcontainers** (integration tests on PostgreSQL 18 in Docker)
 
 ## Requirements
 
 - JDK 25+
 - Maven 3.9+
 - PostgreSQL 14+ (for local run)
+- Docker (for the integration tests in `mvn verify`)
 
 ## Quick start
 
@@ -112,11 +113,13 @@ java -jar zenmo-app/target/zenmo.jar
 
 ### 5. Tests and quality checks
 
-Tests use an in-memory H2 database (no PostgreSQL required):
+Unit tests need no database. Integration tests run on PostgreSQL 18 in a Docker container (Testcontainers), with
+the schema built by the `zenmo-migrate` migrations, so Docker must be running for `mvn verify`:
 
 ```bash
 mvn clean test                                               # unit tests (*Test)
-mvn verify                                                   # + integration tests (*IT), JaCoCo ≥ 80% line coverage
+mvn verify                                                   # + integration tests (*IT, Docker), JaCoCo ≥ 80% line coverage
+mvn verify -DskipITs                                         # without integration tests (no Docker)
 mvn -pl zenmo-app -Dtest=AccountServiceTest test             # single test class
 mvn -pl zenmo-app org.pitest:pitest-maven:mutationCoverage   # PIT mutation tests (≥ 80% strength)
 mvn checkstyle:check                                         # Google Java Style
