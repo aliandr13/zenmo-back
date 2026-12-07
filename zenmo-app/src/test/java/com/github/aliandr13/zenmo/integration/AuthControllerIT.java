@@ -7,11 +7,13 @@ import com.github.aliandr13.zenmo.auth.dto.TokensResponse;
 import com.github.aliandr13.zenmo.security.CurrentUser;
 import com.github.aliandr13.zenmo.security.JwtProperties;
 import com.github.aliandr13.zenmo.security.JwtService;
+import com.github.aliandr13.zenmo.support.PostgresTestcontainer;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -23,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ImportTestcontainers(PostgresTestcontainer.class)
 class AuthControllerIT {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -37,9 +40,10 @@ class AuthControllerIT {
     @Test
     void registerLoginAndMeFlowWorks() {
         RestClient client = IntegrationTestRestClient.create();
+        String email = uniqueEmail("flow");
 
         // register
-        RegisterRequest registerRequest = new RegisterRequest("test@example.com", "password123");
+        RegisterRequest registerRequest = new RegisterRequest(email, "password123");
         TokensResponse registerTokens = client.post()
                 .uri("http://localhost:" + port + "/api/auth/register")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -52,7 +56,7 @@ class AuthControllerIT {
         assertThat(registerTokens.refreshToken()).isNotBlank();
 
         // login
-        LoginRequest loginRequest = new LoginRequest("test@example.com", "password123");
+        LoginRequest loginRequest = new LoginRequest(email, "password123");
         TokensResponse loginTokens = client.post()
                 .uri("http://localhost:" + port + "/api/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -71,7 +75,7 @@ class AuthControllerIT {
                 .body(CurrentUser.class);
 
         assertThat(me).isNotNull();
-        assertThat(me.email()).isEqualTo("test@example.com");
+        assertThat(me.email()).isEqualTo(email);
     }
 
     @Test
@@ -105,7 +109,8 @@ class AuthControllerIT {
     @Test
     void loginWithWrongPasswordReturns401InvalidCredentials() {
         RestClient client = IntegrationTestRestClient.create();
-        RegisterRequest registerRequest = new RegisterRequest("wrongpwd-user@example.com", "correct-secret");
+        String email = uniqueEmail("wrongpwd-user");
+        RegisterRequest registerRequest = new RegisterRequest(email, "correct-secret");
         client.post()
                 .uri("http://localhost:" + port + "/api/auth/register")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -114,7 +119,7 @@ class AuthControllerIT {
                 .body(TokensResponse.class);
 
         assertLoginReturns401InvalidCredentials(
-                new LoginRequest("wrongpwd-user@example.com", "wrong-secret"));
+                new LoginRequest(email, "wrong-secret"));
     }
 
     @Test
@@ -136,7 +141,7 @@ class AuthControllerIT {
 
     @Test
     void loginSetsHttpOnlyRefreshCookieMatchingBodyToken() {
-        ResponseEntity<TokensResponse> response = register("cookie-attrs@example.com");
+        ResponseEntity<TokensResponse> response = register(uniqueEmail("cookie-attrs"));
 
         String setCookie = response.getHeaders().getFirst(HttpHeaders.SET_COOKIE);
         assertThat(setCookie)
@@ -146,7 +151,8 @@ class AuthControllerIT {
 
     @Test
     void refreshWithCookieOnlyRotatesTokenAndOldCookieIsRejected() {
-        String oldToken = register("cookie-refresh@example.com").getBody().refreshToken();
+        String email = uniqueEmail("cookie-refresh");
+        String oldToken = register(email).getBody().refreshToken();
 
         ResponseEntity<TokensResponse> refreshed = client().post()
                 .uri(url("/api/auth/refresh"))
@@ -164,14 +170,14 @@ class AuthControllerIT {
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken())
                 .retrieve()
                 .body(CurrentUser.class);
-        assertThat(me.email()).isEqualTo("cookie-refresh@example.com");
+        assertThat(me.email()).isEqualTo(email);
 
         assertRefreshWithCookieReturns401(oldToken, "Invalid refresh token");
     }
 
     @Test
     void refreshWithBodyStillWorksForNativeClients() {
-        String oldToken = register("body-refresh@example.com").getBody().refreshToken();
+        String oldToken = register(uniqueEmail("body-refresh")).getBody().refreshToken();
 
         TokensResponse tokens = client().post()
                 .uri(url("/api/auth/refresh"))
@@ -199,7 +205,7 @@ class AuthControllerIT {
 
     @Test
     void logoutRevokesRefreshTokenAndClearsCookie() {
-        String token = register("logout@example.com").getBody().refreshToken();
+        String token = register(uniqueEmail("logout")).getBody().refreshToken();
 
         ResponseEntity<Void> response = client().post()
                 .uri(url("/api/auth/logout"))
@@ -251,6 +257,11 @@ class AuthControllerIT {
                     assertThat(ex.getStatusCode().value()).isEqualTo(401);
                     assertThat(errorMessageFromBody(ex)).isEqualTo(expectedMessage);
                 });
+    }
+
+    /** A fresh email per call, so tests don't depend on what the shared database already holds. */
+    private static String uniqueEmail(String prefix) {
+        return prefix + "-" + UUID.randomUUID() + "@example.com";
     }
 
     private static RestClient client() {
