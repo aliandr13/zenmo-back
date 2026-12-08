@@ -324,6 +324,17 @@ class StatementServiceTest {
     }
 
     @Test
+    void updateRejectsAccountNoLongerCredit() {
+        // The card was changed to another type after the statement was entered.
+        givenAccount(AccountType.CHECKING);
+
+        assertThatThrownBy(() -> service.update(accountId, UUID.randomUUID(), request(CLOSING, DUE, "1.00")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Only credit accounts have statements");
+        verify(statementRepository, never()).update(any());
+    }
+
+    @Test
     void updateValidatesDates() {
         givenAccount(AccountType.CREDIT);
 

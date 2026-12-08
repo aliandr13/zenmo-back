@@ -202,12 +202,15 @@ class StatementControllerIT {
     @Test
     void suggestionIsTheBalanceAtClosing() {
         AccountResponse card = createCard("Visa", "-250.00");
+        // Posted on the closing day: still part of that statement.
+        transaction(card.id(), "-20.00", CLOSING, TransactionStatus.POSTED);
         transaction(card.id(), "-50.00", TODAY.minusDays(5), TransactionStatus.POSTED);
         transaction(card.id(), "-9.00", TODAY, TransactionStatus.PENDING);
 
         StatementSuggestion s = suggestion(card.id(), CLOSING);
         assertThat(s.closingDate()).isEqualTo(CLOSING);
-        assertThat(s.balance()).isEqualByComparingTo("250.00");
+        // Current balance -320 (-250 - 20 - 50; PENDING doesn't count) without the -50 posted after closing.
+        assertThat(s.balance()).isEqualByComparingTo("270.00");
 
         StatementSuggestion byDefault = suggestion(card.id(), null);
         assertThat(byDefault.closingDate()).isEqualTo(CLOSING);
