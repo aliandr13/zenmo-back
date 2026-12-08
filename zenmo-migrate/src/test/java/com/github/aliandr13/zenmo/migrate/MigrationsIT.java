@@ -41,6 +41,9 @@ class MigrationsIT {
     private static UUID v6Card;
     private static UUID v6CardEndOfMonth;
     private static UUID v6CardZero;
+    /** Closes on the migration day: that day's period isn't closed yet, so its statement is the previous one. */
+    private static UUID v6CardClosingToday;
+    private static int closingToday;
     private static UUID v6Checking;
     /** CURRENT_DATE right after V7 ran (the test doesn't run across midnight). */
     private static LocalDate migratedOn;
@@ -56,6 +59,8 @@ class MigrationsIT {
         v6Card = insertV6Account("Amex", "CREDIT", "450.00", 22, 28);
         v6CardEndOfMonth = insertV6Account("Chase", "CREDIT", "-12.50", 31, 31);
         v6CardZero = insertV6Account("Citi", "CREDIT", "0", 10, 5);
+        closingToday = currentDate().getDayOfMonth();
+        v6CardClosingToday = insertV6Account("Discover", "CREDIT", "30.00", 15, closingToday);
         v6Checking = insertV6Account("Bank", "CHECKING", "99.00", null, null);
 
         System.setProperty("zenmo.datasource.url", POSTGRES.getJdbcUrl());
@@ -131,6 +136,8 @@ class MigrationsIT {
     void v7MovesNonZeroCreditStatementBalancesToStatements() throws SQLException {
         assertMovedStatement(v6Card, "450.00", 28, 22);
         assertMovedStatement(v6CardEndOfMonth, "-12.50", 31, 31);
+        assertMovedStatement(v6CardClosingToday, "30.00", closingToday, 15);
+        assertThat(closingDate(v6CardClosingToday)).isBefore(migratedOn);
         assertThat(statementCount(v6CardZero)).isZero();
         assertThat(statementCount(v6Checking)).isZero();
     }
@@ -163,12 +170,12 @@ class MigrationsIT {
         return month.atDay(Math.min(day, month.lengthOfMonth()));
     }
 
-    /** Expects one statement: closed on the latest closing day on or before the migration day, due right after. */
+    /** Expects one statement: closed on the latest closing day before the migration day, due right after. */
     private static void assertMovedStatement(UUID accountId, String balance, int closingDay, int dueDay)
             throws SQLException {
         YearMonth month = YearMonth.from(migratedOn);
         LocalDate closing = day(month, closingDay);
-        if (closing.isAfter(migratedOn)) {
+        if (!closing.isBefore(migratedOn)) {
             closing = day(month.minusMonths(1), closingDay);
         }
         LocalDate due = day(YearMonth.from(closing), dueDay);
@@ -196,6 +203,17 @@ class MigrationsIT {
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
                 return rs.getInt(1);
+            }
+        }
+    }
+
+    private static LocalDate closingDate(UUID accountId) throws SQLException {
+        try (Connection c = connect(); PreparedStatement ps = c.prepareStatement(
+                "SELECT closing_date FROM statement WHERE account_id = ?")) {
+            ps.setObject(1, accountId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getObject(1, LocalDate.class);
             }
         }
     }

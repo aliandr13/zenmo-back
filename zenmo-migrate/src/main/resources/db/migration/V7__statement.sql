@@ -19,8 +19,9 @@ CREATE UNIQUE INDEX statement_account_closing_idx ON statement (account_id, clos
 CREATE INDEX statement_user_id_idx ON statement (user_id);
 
 -- Move the existing statement balances: one statement per credit card with a non-zero balance, closed on the most
--- recent closing day on or before today, due on the first payment due day after that. A day past the end of a month
--- (e.g. 31 in April) falls on the month's last day.
+-- recent closing day before today (on the closing day itself the balance is still the previous bill), due on the
+-- first payment due day after that. A day past the end of a month (e.g. 31 in April) falls on the month's last day.
+-- Same rules as CreditCycle in zenmo-app.
 INSERT INTO statement (user_id, account_id, closing_date, due_date, balance)
 SELECT a.user_id, a.id, c.closing_date, d.due_date, a.statement_balance
 FROM account a
@@ -30,7 +31,7 @@ CROSS JOIN LATERAL (
                                   EXTRACT(DAY FROM m + INTERVAL '1 month' - INTERVAL '1 day')::int) - 1) AS day
           FROM generate_series(date_trunc('month', CURRENT_DATE) - INTERVAL '1 month',
                                date_trunc('month', CURRENT_DATE), INTERVAL '1 month') AS m) AS days
-    WHERE day <= CURRENT_DATE
+    WHERE day < CURRENT_DATE
 ) c
 CROSS JOIN LATERAL (
     SELECT MIN(day) AS due_date
