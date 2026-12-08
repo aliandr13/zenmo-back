@@ -30,9 +30,9 @@ public class AccountJdbcRepository implements AccountRepository {
     private static final String DELETE_BY_ID_AND_USER_ID = "DELETE FROM account WHERE id = ? AND user_id = ?";
     private static final String INSERT =
             """
-            INSERT INTO account (id, user_id, name, type, currency, credit_limit, current_balance, statement_balance,
-                                 payment_due_day, closing_day, archived, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO account (id, user_id, name, type, currency, credit_limit, current_balance, payment_due_day,
+                                 closing_day, archived, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """;
     /** {@code %s} is the SET list built by {@link #updateColumns} from fixed {@link AccountColumn} names. */
     private static final String UPDATE_COLUMNS = "UPDATE account SET %s WHERE id = ? AND user_id = ?";
@@ -68,7 +68,6 @@ public class AccountJdbcRepository implements AccountRepository {
                 account.getCurrency(),
                 account.getCreditLimit(),
                 account.getCurrentBalance(),
-                account.getStatementBalance(),
                 account.getPaymentDueDay(),
                 account.getClosingDay(),
                 account.isArchived(),
@@ -114,7 +113,6 @@ public class AccountJdbcRepository implements AccountRepository {
             .currency(rs.getString("currency"))
             .creditLimit(rs.getObject("credit_limit", BigDecimal.class))
             .currentBalance(rs.getObject("current_balance", BigDecimal.class))
-            .statementBalance(rs.getObject("statement_balance", BigDecimal.class))
             .paymentDueDay(rs.getObject("payment_due_day", Integer.class))
             .closingDay(rs.getObject("closing_day", Integer.class))
             .archived(rs.getBoolean("archived"))

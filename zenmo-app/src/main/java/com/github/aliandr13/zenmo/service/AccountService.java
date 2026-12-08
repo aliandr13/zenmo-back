@@ -11,10 +11,16 @@ import com.github.aliandr13.zenmo.common.NotFoundException;
 import com.github.aliandr13.zenmo.repository.AccountRepository;
 import com.github.aliandr13.zenmo.security.AuthFacade;
 import com.github.aliandr13.zenmo.security.CurrentUser;
+import com.github.aliandr13.zenmo.statement.CreditCycle;
+import com.github.aliandr13.zenmo.statement.PaidStatement;
+import com.github.aliandr13.zenmo.statement.StatementRepository;
+import com.github.aliandr13.zenmo.statement.dto.StatementResponse;
 import com.github.aliandr13.zenmo.transaction.TransactionRepository;
 import com.github.aliandr13.zenmo.utils.StringUtils;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.EnumMap;
 import java.util.List;
@@ -37,16 +43,20 @@ public class AccountService {
 
     private final AccountRepository accountRepository;
     private final TransactionRepository transactionRepository;
+    private final StatementRepository statementRepository;
     private final AuthFacade authFacade;
+    private final Clock clock;
 
     /**
      * Constructor.
      */
     public AccountService(AccountRepository accountRepository, TransactionRepository transactionRepository,
-                          AuthFacade authFacade) {
+                          StatementRepository statementRepository, AuthFacade authFacade, Clock clock) {
         this.accountRepository = accountRepository;
         this.transactionRepository = transactionRepository;
+        this.statementRepository = statementRepository;
         this.authFacade = authFacade;
+        this.clock = clock;
     }
 
     /**
@@ -56,9 +66,12 @@ public class AccountService {
     public List<AccountResponse> list() {
         CurrentUser user = authFacade.currentUser();
         Map<UUID, BigDecimal> pending = transactionRepository.sumPendingByAccountForUserId(user.userId());
+        Map<UUID, PaidStatement> statements = statementRepository.findLatestByUserId(user.userId());
+        LocalDate today = LocalDate.now(clock);
         return accountRepository.findByUserIdOrderByCreatedDesc(user.userId())
                 .stream()
-                .map(a -> AccountResponse.from(a, pending.getOrDefault(a.getId(), BigDecimal.ZERO)))
+                .map(a -> response(a, pending.getOrDefault(a.getId(), BigDecimal.ZERO), statements.get(a.getId()),
+                        today))
                 .toList();
     }
 
@@ -70,7 +83,7 @@ public class AccountService {
         CurrentUser user = authFacade.currentUser();
         Account account = accountRepository.findByIdAndUserId(id, user.userId())
                 .orElseThrow(() -> new NotFoundException("Account not found"));
-        return AccountResponse.from(account, pendingTotal(user, id));
+        return response(user, account);
     }
 
     /**
@@ -92,8 +105,6 @@ public class AccountService {
                 .creditLimit(request.creditLimit())
                 .currentBalance(
                         request.currentBalance() != null ? request.currentBalance() : BigDecimal.ZERO)
-                .statementBalance(
-                        request.statementBalance() != null ? request.statementBalance() : BigDecimal.ZERO)
                 .paymentDueDay(schedule.paymentDueDay())
                 .closingDay(schedule.closingDay())
                 .archived(false)
@@ -106,8 +117,8 @@ public class AccountService {
         }
         log.info("Account created: id={}, type={}, currency={}", account.getId(), account.getType(),
                 account.getCurrency());
-        // A new account has no transactions yet.
-        return AccountResponse.from(account, BigDecimal.ZERO);
+        // A new account has no transactions or statements yet.
+        return response(account, BigDecimal.ZERO, null, LocalDate.now(clock));
     }
 
     /**
@@ -130,7 +141,7 @@ public class AccountService {
         Map<AccountColumn, Object> changes = changedColumns(existing, merged);
         if (changes.isEmpty()) {
             log.info("Account update done: id={}, nothing changed", id);
-            return AccountResponse.from(existing, pendingTotal(user, id));
+            return response(user, existing);
         }
         int updated;
         try {
@@ -142,7 +153,7 @@ public class AccountService {
             throw rejected("update", id, new NotFoundException("Account not found"));
         }
         log.info("Account updated: id={}, changed={}", id, changes.keySet());
-        return AccountResponse.from(merged, pendingTotal(user, id));
+        return response(user, merged);
     }
 
     /** Applies the non-null fields of {@code request} to {@code existing} and validates the result. */
@@ -168,8 +179,6 @@ public class AccountService {
                 .creditLimit(creditLimit)
                 .currentBalance(request.currentBalance() != null
                         ? request.currentBalance() : existing.getCurrentBalance())
-                .statementBalance(request.statementBalance() != null
-                        ? request.statementBalance() : existing.getStatementBalance())
                 .paymentDueDay(schedule.paymentDueDay())
                 .closingDay(schedule.closingDay())
                 .build();
@@ -183,8 +192,6 @@ public class AccountService {
         putIfChanged(changes, AccountColumn.CURRENCY, before.getCurrency(), after.getCurrency());
         putIfChanged(changes, AccountColumn.CREDIT_LIMIT, before.getCreditLimit(), after.getCreditLimit());
         putIfChanged(changes, AccountColumn.CURRENT_BALANCE, before.getCurrentBalance(), after.getCurrentBalance());
-        putIfChanged(changes, AccountColumn.STATEMENT_BALANCE, before.getStatementBalance(),
-                after.getStatementBalance());
         putIfChanged(changes, AccountColumn.PAYMENT_DUE_DAY, before.getPaymentDueDay(), after.getPaymentDueDay());
         putIfChanged(changes, AccountColumn.CLOSING_DAY, before.getClosingDay(), after.getClosingDay());
         return changes;
@@ -214,8 +221,27 @@ public class AccountService {
         log.info("Account delete done: id={}, deleted={}", id, deleted);
     }
 
-    private BigDecimal pendingTotal(CurrentUser user, UUID accountId) {
-        return transactionRepository.sumPendingByUserIdAndAccountId(user.userId(), accountId);
+    /** The response for one stored account: reads its pending total and latest statement. */
+    private AccountResponse response(CurrentUser user, Account account) {
+        BigDecimal pending = transactionRepository.sumPendingByUserIdAndAccountId(user.userId(), account.getId());
+        PaidStatement latest = account.getType() == AccountType.CREDIT
+                ? statementRepository.findLatestByUserIdAndAccountId(user.userId(), account.getId()).orElse(null)
+                : null;
+        return response(account, pending, latest, LocalDate.now(clock));
+    }
+
+    /**
+     * Builds the response; statements are shown for credit cards only (a card changed to another type keeps its
+     * statements, but they are not shown).
+     */
+    static AccountResponse response(Account account, BigDecimal pending, PaidStatement latest, LocalDate today) {
+        if (account.getType() != AccountType.CREDIT) {
+            return AccountResponse.from(account, pending, null, false);
+        }
+        StatementResponse last = latest != null ? StatementResponse.from(latest, today) : null;
+        boolean missing = last == null
+                || last.closingDate().isBefore(CreditCycle.lastClosingDate(account.getClosingDay(), today));
+        return AccountResponse.from(account, pending, last, missing);
     }
 
     private record CreditSchedule(Integer paymentDueDay, Integer closingDay) {

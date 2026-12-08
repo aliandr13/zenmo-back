@@ -465,12 +465,12 @@ class TransferControllerIT {
     }
 
     private AccountResponse createAccount(String name, AccountType type, String currency, String balance) {
-        return postAccount(new AccountRequest(name, type, currency, null, new BigDecimal(balance), null, null, null));
+        return postAccount(new AccountRequest(name, type, currency, null, new BigDecimal(balance), null, null));
     }
 
     private AccountResponse createCard(String name, String balance) {
         return postAccount(new AccountRequest(name, CREDIT, "USD", new BigDecimal("5000.00"),
-                new BigDecimal(balance), null, 10, 5));
+                new BigDecimal(balance), 10, 5));
     }
 
     private AccountResponse postAccount(AccountRequest request) {

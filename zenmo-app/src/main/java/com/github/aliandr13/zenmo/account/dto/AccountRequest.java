@@ -18,7 +18,6 @@ public record AccountRequest(
         @NotNull @Pattern(regexp = CURRENCY_PATTERN, message = CURRENCY_MESSAGE) String currency,
         BigDecimal creditLimit,
         BigDecimal currentBalance,
-        BigDecimal statementBalance,
         @Min(1) @Max(31) Integer paymentDueDay,
         @Min(1) @Max(31) Integer closingDay
 ) {

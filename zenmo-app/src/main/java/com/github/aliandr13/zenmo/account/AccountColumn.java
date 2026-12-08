@@ -10,7 +10,6 @@ public enum AccountColumn {
     CURRENCY("currency"),
     CREDIT_LIMIT("credit_limit"),
     CURRENT_BALANCE("current_balance"),
-    STATEMENT_BALANCE("statement_balance"),
     PAYMENT_DUE_DAY("payment_due_day"),
     CLOSING_DAY("closing_day");
 

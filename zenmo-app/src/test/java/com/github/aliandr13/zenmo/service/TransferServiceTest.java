@@ -337,7 +337,6 @@ class TransferServiceTest {
                 .type(AccountType.CHECKING)
                 .currency(currency)
                 .currentBalance(BigDecimal.ZERO)
-                .statementBalance(BigDecimal.ZERO)
                 .archived(archived)
                 .createdAt(Instant.now())
                 .build();

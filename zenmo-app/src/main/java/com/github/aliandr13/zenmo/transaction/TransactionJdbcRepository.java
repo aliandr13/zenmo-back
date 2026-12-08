@@ -84,6 +84,11 @@ public class TransactionJdbcRepository implements TransactionRepository {
             "SELECT COUNT(1) FROM transactions WHERE user_id = ? AND transaction_date BETWEEN ? AND ?";
     private static final String SUM_PENDING_BY_USER_AND_ACCOUNT =
             "SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE user_id = ? AND account_id = ? AND status = ?";
+    private static final String SUM_POSTED_AFTER_BY_USER_AND_ACCOUNT =
+            """
+            SELECT COALESCE(SUM(amount), 0) FROM transactions
+            WHERE user_id = ? AND account_id = ? AND status = ? AND COALESCE(post_date, transaction_date) > ?
+            """;
     private static final String SUM_PENDING_BY_USER_GROUP_BY_ACCOUNT =
             """
             SELECT account_id, SUM(amount) AS total
@@ -128,6 +133,12 @@ public class TransactionJdbcRepository implements TransactionRepository {
     public BigDecimal sumPendingByUserIdAndAccountId(UUID userId, UUID accountId) {
         return jdbcTemplate.queryForObject(SUM_PENDING_BY_USER_AND_ACCOUNT, BigDecimal.class,
                 userId, accountId, TransactionStatus.PENDING.name());
+    }
+
+    @Override
+    public BigDecimal sumPostedAfterByUserIdAndAccountId(UUID userId, UUID accountId, LocalDate date) {
+        return jdbcTemplate.queryForObject(SUM_POSTED_AFTER_BY_USER_AND_ACCOUNT, BigDecimal.class,
+                userId, accountId, TransactionStatus.POSTED.name(), date);
     }
 
     @Override
