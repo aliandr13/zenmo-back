@@ -34,6 +34,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class StatementServiceTest {
@@ -152,6 +153,25 @@ class StatementServiceTest {
         assertThat(s.closingDate()).isEqualTo(october);
         assertThat(s.dueDate()).isEqualTo(LocalDate.of(2026, 11, 22));
         assertThat(s.balance()).isEqualByComparingTo("400.00");
+    }
+
+    @Test
+    void suggestAcceptsTodayAsClosingDate() {
+        givenAccount(AccountType.CREDIT);
+        given(transactionRepository.sumPostedAfterByUserIdAndAccountId(userId, accountId, TODAY))
+                .willReturn(BigDecimal.ZERO);
+
+        assertThat(service.suggest(accountId, TODAY).closingDate()).isEqualTo(TODAY);
+    }
+
+    @Test
+    void suggestRejectsClosingDateInTheFuture() {
+        givenAccount(AccountType.CREDIT);
+
+        assertThatThrownBy(() -> service.suggest(accountId, TODAY.plusDays(1)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("closingDate must not be in the future");
+        verifyNoInteractions(transactionRepository);
     }
 
     @Test

@@ -212,6 +212,8 @@ class StatementControllerIT {
         StatementSuggestion byDefault = suggestion(card.id(), null);
         assertThat(byDefault.closingDate()).isEqualTo(CLOSING);
         assertThat(byDefault.dueDate()).isEqualTo(DUE);
+
+        assertStatus(HttpStatus.BAD_REQUEST, () -> suggestion(card.id(), TODAY.plusDays(1)));
     }
 
     @Test

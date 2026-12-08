@@ -72,14 +72,20 @@ public class StatementService {
     /**
      * Returns a prefilled statement of a credit card for {@code closingDate}, or, when it is {@code null}, for the
      * most recent closing date before today. The due date is the first payment due day after the closing date; the
-     * balance is the card's balance at the end of the closing date, positive when owed.
+     * balance is the card's balance at the end of the closing date, positive when owed. A closing date in the future
+     * is rejected, as when saving a statement.
      */
     @Transactional(readOnly = true)
     public StatementSuggestion suggest(UUID accountId, LocalDate closingDate) {
         CurrentUser user = authFacade.currentUser();
         Account card = requireCreditCard("suggest", user, accountId);
-        LocalDate closing = closingDate != null ? closingDate
-                : CreditCycle.lastClosingDate(card.getClosingDay(), LocalDate.now(clock));
+        LocalDate today = LocalDate.now(clock);
+        LocalDate closing = closingDate;
+        if (closing == null) {
+            closing = CreditCycle.lastClosingDate(card.getClosingDay(), today);
+        } else {
+            requireNotInFuture("suggest", null, closing, today);
+        }
         BigDecimal postedAfter = transactionRepository.sumPostedAfterByUserIdAndAccountId(
                 user.userId(), accountId, closing);
         // A card's balance is negative when owed; a statement balance is positive when owed.
@@ -175,11 +181,15 @@ public class StatementService {
     }
 
     private void validate(String operation, UUID id, StatementRequest request) {
-        if (request.closingDate().isAfter(LocalDate.now(clock))) {
-            throw rejected(operation, id, new IllegalArgumentException("closingDate must not be in the future"));
-        }
+        requireNotInFuture(operation, id, request.closingDate(), LocalDate.now(clock));
         if (request.dueDate().isBefore(request.closingDate())) {
             throw rejected(operation, id, new IllegalArgumentException("dueDate must not be before closingDate"));
+        }
+    }
+
+    private static void requireNotInFuture(String operation, UUID id, LocalDate closingDate, LocalDate today) {
+        if (closingDate.isAfter(today)) {
+            throw rejected(operation, id, new IllegalArgumentException("closingDate must not be in the future"));
         }
     }
 
