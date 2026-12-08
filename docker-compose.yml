@@ -83,6 +83,8 @@ services:
       ZENMO_JWT_SECRET: ${ZENMO_JWT_SECRET:?JWT secret must be set}
       # Secure refresh cookie (HTTPS). Set to false only when serving the stack over plain HTTP (non-localhost).
       ZENMO_REFRESHCOOKIE_SECURE: ${ZENMO_REFRESHCOOKIE_SECURE:-true}
+      # Zone for "today" (statement status) when a client sends no X-Time-Zone header, e.g. America/New_York
+      ZENMO_DEFAULT_TIME_ZONE: ${ZENMO_DEFAULT_TIME_ZONE:-}
     volumes:
       - ${API_LOGS_PATH:-./logs/api}:/app/logs
     depends_on:

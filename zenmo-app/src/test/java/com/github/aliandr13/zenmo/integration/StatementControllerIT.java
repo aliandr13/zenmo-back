@@ -6,6 +6,7 @@ import com.github.aliandr13.zenmo.account.dto.AccountResponse;
 import com.github.aliandr13.zenmo.auth.dto.LoginRequest;
 import com.github.aliandr13.zenmo.auth.dto.RegisterRequest;
 import com.github.aliandr13.zenmo.auth.dto.TokensResponse;
+import com.github.aliandr13.zenmo.common.RequestZoneClock;
 import com.github.aliandr13.zenmo.statement.StatementStatus;
 import com.github.aliandr13.zenmo.statement.dto.StatementRequest;
 import com.github.aliandr13.zenmo.statement.dto.StatementResponse;
@@ -16,6 +17,7 @@ import com.github.aliandr13.zenmo.transaction.dto.TransactionRequest;
 import com.github.aliandr13.zenmo.transfer.dto.TransferRequest;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -172,6 +174,20 @@ class StatementControllerIT {
     }
 
     @Test
+    void closingDateIsCheckedAgainstTodayInTheCallersZone() {
+        AccountResponse card = createCard("Visa", "0");
+        // UTC+14 is always a calendar day ahead of UTC-11.
+        LocalDate kiritimatiToday = LocalDate.now(ZoneId.of("Pacific/Kiritimati"));
+
+        assertStatus(HttpStatus.BAD_REQUEST,
+                () -> createStatement(card.id(), kiritimatiToday, kiritimatiToday, "1.00", "Pacific/Pago_Pago"));
+        StatementResponse created =
+                createStatement(card.id(), kiritimatiToday, kiritimatiToday, "1.00", "Pacific/Kiritimati");
+
+        assertThat(created.closingDate()).isEqualTo(kiritimatiToday);
+    }
+
+    @Test
     void anotherUsersCardIsNotFound() {
         AccountResponse card = createCard("Visa", "0");
         StatementResponse s = createStatement(card.id(), CLOSING, DUE, "1.00");
@@ -253,10 +269,16 @@ class StatementControllerIT {
     }
 
     private StatementResponse createStatement(UUID accountId, LocalDate closing, LocalDate due, String balance) {
+        return createStatement(accountId, closing, due, balance, ZoneId.systemDefault().getId());
+    }
+
+    private StatementResponse createStatement(UUID accountId, LocalDate closing, LocalDate due, String balance,
+                                              String zone) {
         return client.post()
                 .uri(statementsUri(accountId))
                 .contentType(MediaType.APPLICATION_JSON)
                 .header(HttpHeaders.AUTHORIZATION, bearer())
+                .header(RequestZoneClock.HEADER, zone)
                 .body(new StatementRequest(closing, due, new BigDecimal(balance)))
                 .retrieve()
                 .body(StatementResponse.class);
