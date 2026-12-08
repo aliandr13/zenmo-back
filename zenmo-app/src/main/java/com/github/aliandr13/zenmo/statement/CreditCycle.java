@@ -40,6 +40,9 @@ public final class CreditCycle {
      * Returns whether the latest closed period has no statement yet: there is no statement, or the latest one closed
      * more than {@link #EARLY_CLOSING_TOLERANCE_DAYS} days before the expected {@link #lastClosingDate}.
      *
+     * <p>Known gap: right after {@code closingDay} moves earlier (e.g. 25 → 2), last period's statement can fall within
+     * the tolerance of the new expected date, so that one prompt doesn't appear; the user can still add it.
+     *
      * @param latestClosingDate the closing date of the card's latest statement; {@code null} when it has none
      */
     public static boolean statementMissing(int closingDay, LocalDate latestClosingDate, LocalDate today) {

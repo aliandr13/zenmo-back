@@ -14,6 +14,9 @@ import org.springframework.web.context.request.ServletRequestAttributes;
  * "in the future") is the user's date, not the server's (UTC in Docker). The zone comes from the {@value #HEADER}
  * request header (an IANA ID such as {@code America/New_York}, sent by the web UI); without a request, or with a
  * missing or invalid header, it is the configured default.
+ *
+ * <p>The header is trusted as sent: a client can move its own "today" by up to a day. That only affects the caller's
+ * own statements (status, the latest closing date), so it is accepted rather than validated against anything.
  */
 public final class RequestZoneClock extends Clock {
 
