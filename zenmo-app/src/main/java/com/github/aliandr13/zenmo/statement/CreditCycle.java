@@ -9,6 +9,13 @@ import java.time.YearMonth;
  */
 public final class CreditCycle {
 
+    /**
+     * How many days before the expected closing date a statement may close and still count as that period's: issuers
+     * move the closing date, e.g. off a weekend (a later closing needs no tolerance; it is never before the expected
+     * date).
+     */
+    public static final int EARLY_CLOSING_TOLERANCE_DAYS = 7;
+
     private CreditCycle() {
     }
 
@@ -27,6 +34,20 @@ public final class CreditCycle {
         YearMonth month = YearMonth.from(today);
         LocalDate closing = dayOfMonth(month, closingDay);
         return closing.isBefore(today) ? closing : dayOfMonth(month.minusMonths(1), closingDay);
+    }
+
+    /**
+     * Returns whether the latest closed period has no statement yet: there is no statement, or the latest one closed
+     * more than {@link #EARLY_CLOSING_TOLERANCE_DAYS} days before the expected {@link #lastClosingDate}.
+     *
+     * @param latestClosingDate the closing date of the card's latest statement; {@code null} when it has none
+     */
+    public static boolean statementMissing(int closingDay, LocalDate latestClosingDate, LocalDate today) {
+        if (latestClosingDate == null) {
+            return true;
+        }
+        LocalDate earliest = lastClosingDate(closingDay, today).minusDays(EARLY_CLOSING_TOLERANCE_DAYS);
+        return latestClosingDate.isBefore(earliest);
     }
 
     /**

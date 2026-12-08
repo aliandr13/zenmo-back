@@ -239,8 +239,8 @@ public class AccountService {
             return AccountResponse.from(account, pending, null, false);
         }
         StatementResponse last = latest != null ? StatementResponse.from(latest, today) : null;
-        boolean missing = last == null
-                || last.closingDate().isBefore(CreditCycle.lastClosingDate(account.getClosingDay(), today));
+        boolean missing = CreditCycle.statementMissing(account.getClosingDay(),
+                last != null ? last.closingDate() : null, today);
         return AccountResponse.from(account, pending, last, missing);
     }
 

@@ -17,7 +17,8 @@ import java.util.UUID;
  * @param lastStatement    the credit card's latest statement with what is left to pay; {@code null} for other
  *                         account types and for a card without statements
  * @param statementMissing {@code true} for a credit card whose latest closed period (closing date before today) has no
- *                         statement yet
+ *                         statement yet; a statement closed up to 7 days early counts for it
+ *                         ({@code CreditCycle.statementMissing})
  */
 public record AccountResponse(UUID id,
                               String name,

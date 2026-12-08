@@ -48,4 +48,29 @@ class CreditCycleTest {
     void dueDateAfterIsTheFirstDueDayAfterClosing(int dueDay, LocalDate closingDate, LocalDate expected) {
         assertThat(CreditCycle.dueDateAfter(dueDay, closingDate)).isEqualTo(expected);
     }
+
+    @ParameterizedTest
+    @CsvSource({
+        // Closing day 15, today 2026-12-20: the expected latest closing is 2026-12-15.
+        "15, 2026-12-15, 2026-12-20, false",
+        // The bank closed early (e.g. before a weekend): up to 7 days early still counts.
+        "15, 2026-12-14, 2026-12-20, false",
+        "15, 2026-12-08, 2026-12-20, false",
+        "15, 2026-12-07, 2026-12-20, true",
+        // Last month's statement: this period's is missing.
+        "15, 2026-11-15, 2026-12-20, true",
+        // Closed early, before the expected day has come: nothing is missing.
+        "15, 2026-12-13, 2026-12-14, false",
+        // On the closing day itself the latest closed period is last month's.
+        "15, 2026-11-15, 2026-12-15, false",
+    })
+    void statementMissingAllowsAnEarlyClosing(int closingDay, LocalDate latest, LocalDate today, boolean missing) {
+        assertThat(CreditCycle.statementMissing(closingDay, latest, today)).isEqualTo(missing);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"2026-12-07", "2026-12-15"})
+    void statementMissingWithoutStatements(LocalDate today) {
+        assertThat(CreditCycle.statementMissing(15, null, today)).isTrue();
+    }
 }

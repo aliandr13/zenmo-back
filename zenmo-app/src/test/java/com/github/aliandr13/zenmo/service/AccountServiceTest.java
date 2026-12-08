@@ -602,6 +602,17 @@ class AccountServiceTest {
     }
 
     @Test
+    void getCreditCardCountsAStatementClosedAFewDaysEarly() {
+        UUID accountId = UUID.randomUUID();
+        UUID userId = givenCard(accountId);
+        // Closing day 5: expected 2026-12-05; the bank closed on the 3rd.
+        given(statementRepository.findLatestByUserIdAndAccountId(userId, accountId))
+                .willReturn(Optional.of(paidStatement(accountId, LocalDate.of(2026, 12, 3), "80.00", "0")));
+
+        assertThat(accountService.get(accountId).statementMissing()).isFalse();
+    }
+
+    @Test
     void getCreditCardWithoutStatementsIsMissingOne() {
         UUID accountId = UUID.randomUUID();
         UUID userId = givenCard(accountId);
