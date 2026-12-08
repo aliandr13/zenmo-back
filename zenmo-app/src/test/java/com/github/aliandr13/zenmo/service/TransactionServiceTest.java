@@ -772,7 +772,6 @@ class TransactionServiceTest {
                 .type(type)
                 .currency(currency)
                 .currentBalance(BigDecimal.ZERO)
-                .statementBalance(BigDecimal.ZERO)
                 .createdAt(Instant.now())
                 .build();
         given(accountRepository.findByIdAndUserId(accountId, userId)).willReturn(Optional.of(account));

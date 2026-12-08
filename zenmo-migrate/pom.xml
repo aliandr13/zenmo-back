@@ -52,7 +52,6 @@
     </dependencies>
 
     <build>
-        <finalName>${project.artifactId}</finalName>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -87,6 +86,9 @@
                         </goals>
                         <configuration>
                             <createDependencyReducedPom>false</createDependencyReducedPom>
+                            <!-- Own file, not the module JAR: shading in place made the next build without clean
+                                 shade the already-shaded JAR again (hundreds of "overlapping classes" warnings). -->
+                            <outputFile>${project.build.directory}/${project.artifactId}.jar</outputFile>
                             <filters>
                                 <filter>
                                     <artifact>*:*</artifact>

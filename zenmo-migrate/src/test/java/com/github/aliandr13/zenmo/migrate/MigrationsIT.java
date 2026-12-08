@@ -7,6 +7,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.LocalDate;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -19,13 +20,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * Runs all Flyway migrations through {@link MigrateMain} on a real PostgreSQL and checks the schema constraints
  * directly (partial unique indexes, check constraints, {@code uuidv7()}). The app's integration tests run on the same
- * migrations, but only through the API; this is the only test of {@link MigrateMain}.
- * Skipped when Docker isn't available.
+ * migrations, but only through the API; this is the only test of {@link MigrateMain}. Skipped when Docker isn't
+ * available.
  */
 @Testcontainers(disabledWithoutDocker = true)
 class MigrationsIT {
 
-    /** Seeded by V6. */
+    /** Seeded by V7. */
     private static final UUID TEST_USER = UUID.fromString("3e1fdcdf-3031-431a-ba1e-04cd08d5a8fa");
 
     @Container
@@ -51,7 +52,7 @@ class MigrationsIT {
                 ResultSet rs = st.executeQuery(
                         "SELECT count(*), bool_and(success) FROM flyway_schema_history WHERE version IS NOT NULL")) {
             rs.next();
-            assertThat(rs.getInt(1)).isEqualTo(6);
+            assertThat(rs.getInt(1)).isEqualTo(7);
             assertThat(rs.getBoolean(2)).isTrue();
         }
     }
@@ -102,6 +103,44 @@ class MigrationsIT {
         assertSqlState("23514", () -> insertLeg(UUID.randomUUID(), checking, "-1.00", category));
         assertSqlState("23514", () -> insertLeg(UUID.randomUUID(), checking, "0.00", null));
         insertLeg(null, checking, "-1.00", category);
+    }
+
+    @Test
+    void statementMigrationDropsAccountStatementBalance() throws SQLException {
+        try (Connection c = connect(); Statement st = c.createStatement();
+                ResultSet rs = st.executeQuery("""
+                        SELECT count(*) FROM information_schema.columns
+                        WHERE table_name = 'account' AND column_name = 'statement_balance'
+                        """)) {
+            rs.next();
+            assertThat(rs.getInt(1)).isZero();
+        }
+    }
+
+    @Test
+    void statementIsUniquePerAccountAndClosingDateAndDueIsNotBeforeClosing() throws SQLException {
+        LocalDate closing = LocalDate.of(2026, 1, 10);
+        insertStatement(card, closing, closing.plusDays(20));
+        insertStatement(checking, closing, closing);
+
+        assertSqlState("23505", () -> insertStatement(card, closing, closing.plusDays(5)));
+        LocalDate next = closing.plusMonths(1);
+        assertSqlState("23514", () -> insertStatement(card, next, next.minusDays(1)));
+    }
+
+    /** Inserts a statement without an id, so the {@code uuidv7()} default is used. */
+    private static void insertStatement(UUID accountId, LocalDate closing, LocalDate due) throws SQLException {
+        try (Connection c = connect(); PreparedStatement ps = c.prepareStatement(
+                """
+                INSERT INTO statement (user_id, account_id, closing_date, due_date, balance)
+                VALUES (?, ?, ?, ?, 1.00)
+                """)) {
+            ps.setObject(1, TEST_USER);
+            ps.setObject(2, accountId);
+            ps.setObject(3, closing);
+            ps.setObject(4, due);
+            ps.executeUpdate();
+        }
     }
 
     private interface SqlAction {

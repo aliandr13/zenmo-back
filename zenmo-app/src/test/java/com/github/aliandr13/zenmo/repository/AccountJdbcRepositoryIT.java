@@ -67,7 +67,6 @@ class AccountJdbcRepositoryIT {
                 .currency("USD")
                 .creditLimit(null)
                 .currentBalance(new BigDecimal("100.50"))
-                .statementBalance(new BigDecimal("99.00"))
                 .paymentDueDay(null)
                 .closingDay(null)
                 .archived(false)
@@ -86,7 +85,6 @@ class AccountJdbcRepositoryIT {
         assertThat(a.getCurrency()).isEqualTo("USD");
         assertThat(a.getCreditLimit()).isNull();
         assertThat(a.getCurrentBalance()).isEqualByComparingTo("100.50");
-        assertThat(a.getStatementBalance()).isEqualByComparingTo("99.00");
         assertThat(a.getPaymentDueDay()).isNull();
         assertThat(a.getClosingDay()).isNull();
         assertThat(a.isArchived()).isFalse();
@@ -104,7 +102,6 @@ class AccountJdbcRepositoryIT {
                 .currency("EUR")
                 .creditLimit(new BigDecimal("5000.00"))
                 .currentBalance(BigDecimal.ZERO)
-                .statementBalance(new BigDecimal("-250.25"))
                 .paymentDueDay(10)
                 .closingDay(5)
                 .archived(true)
@@ -116,7 +113,6 @@ class AccountJdbcRepositoryIT {
         Account a = repository.findByIdAndUserId(accountId, USER_A).orElseThrow();
         assertThat(a.getCreditLimit()).isEqualByComparingTo("5000.00");
         assertThat(a.getCurrentBalance()).isEqualByComparingTo("0");
-        assertThat(a.getStatementBalance()).isEqualByComparingTo("-250.25");
         assertThat(a.getPaymentDueDay()).isEqualTo(10);
         assertThat(a.getClosingDay()).isEqualTo(5);
         assertThat(a.isArchived()).isTrue();
@@ -186,7 +182,6 @@ class AccountJdbcRepositoryIT {
                 .type(AccountType.CHECKING)
                 .currency("USD")
                 .currentBalance(new BigDecimal("25.00"))
-                .statementBalance(new BigDecimal("30.00"))
                 .build();
         repository.save(saved);
 
@@ -198,7 +193,6 @@ class AccountJdbcRepositoryIT {
         assertThat(a.getType()).isEqualTo(AccountType.SAVINGS);
         assertThat(a.getCurrency()).isEqualTo("USD");
         assertThat(a.getCurrentBalance()).isEqualByComparingTo("25.00");
-        assertThat(a.getStatementBalance()).isEqualByComparingTo("30.00");
         assertThat(a.getCreatedAt().truncatedTo(ChronoUnit.MILLIS))
                 .isEqualTo(saved.getCreatedAt().truncatedTo(ChronoUnit.MILLIS));
     }
@@ -218,7 +212,6 @@ class AccountJdbcRepositoryIT {
         changes.put(AccountColumn.CURRENCY, "EUR");
         changes.put(AccountColumn.CREDIT_LIMIT, null);
         changes.put(AccountColumn.CURRENT_BALANCE, new BigDecimal("12.34"));
-        changes.put(AccountColumn.STATEMENT_BALANCE, new BigDecimal("56.78"));
         changes.put(AccountColumn.PAYMENT_DUE_DAY, null);
         changes.put(AccountColumn.CLOSING_DAY, null);
 
@@ -230,7 +223,6 @@ class AccountJdbcRepositoryIT {
         assertThat(a.getCurrency()).isEqualTo("EUR");
         assertThat(a.getCreditLimit()).isNull();
         assertThat(a.getCurrentBalance()).isEqualByComparingTo("12.34");
-        assertThat(a.getStatementBalance()).isEqualByComparingTo("56.78");
         assertThat(a.getPaymentDueDay()).isNull();
         assertThat(a.getClosingDay()).isNull();
     }
@@ -240,7 +232,6 @@ class AccountJdbcRepositoryIT {
         UUID accountId = UUID.randomUUID();
         repository.save(sampleAccountBuilder(accountId, USER_A)
                 .currentBalance(new BigDecimal("1000.00"))
-                .statementBalance(new BigDecimal("10.00"))
                 .build());
 
         assertThat(repository.adjustBalance(accountId, USER_A, new BigDecimal("-50.25"))).isEqualTo(1);
@@ -248,7 +239,6 @@ class AccountJdbcRepositoryIT {
 
         Account a = repository.findByIdAndUserId(accountId, USER_A).orElseThrow();
         assertThat(a.getCurrentBalance()).isEqualByComparingTo("969.75");
-        assertThat(a.getStatementBalance()).isEqualByComparingTo("10.00");
     }
 
     @Test
@@ -324,7 +314,6 @@ class AccountJdbcRepositoryIT {
                 .currency("USD")
                 .creditLimit(null)
                 .currentBalance(BigDecimal.ZERO)
-                .statementBalance(BigDecimal.ZERO)
                 .paymentDueDay(null)
                 .closingDay(null)
                 .archived(false)

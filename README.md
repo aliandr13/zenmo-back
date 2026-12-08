@@ -65,7 +65,8 @@ Migrations:
 | V3      | `account`                                     |
 | V4      | `category`                                    |
 | V5      | `transactions`                                |
-| V6      | Seed test user (`test@email.com`)             |
+| V6      | `statement` (drops `account.statement_balance`) |
+| V7      | Seed test user (`test@email.com`)             |
 
 ### 3. Configuration
 

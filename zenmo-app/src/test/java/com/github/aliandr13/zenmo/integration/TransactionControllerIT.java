@@ -77,7 +77,7 @@ class TransactionControllerIT {
         RestClient client = IntegrationTestRestClient.create();
 
         AccountRequest accountRequest =
-                new AccountRequest("Main Checking", CHECKING, "USD", null, null, null, null, null);
+                new AccountRequest("Main Checking", CHECKING, "USD", null, null, null, null);
         AccountResponse account = client.post()
                 .uri(base() + "/api/accounts")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -156,7 +156,7 @@ class TransactionControllerIT {
     void postedTransactionChangesBalanceAndDeleteRestoresIt() {
         String token = loginAndGetToken();
         AccountResponse account = createAccount(token,
-                new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null, null));
+                new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null));
 
         TransactionResponse purchase =
                 createTransaction(token, account.id(), "-50.00", "USD", TransactionStatus.POSTED);
@@ -177,7 +177,7 @@ class TransactionControllerIT {
     void pendingTransactionDoesNotChangeBalance() {
         String token = loginAndGetToken();
         AccountResponse account = createAccount(token,
-                new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null, null));
+                new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null));
 
         TransactionResponse pending =
                 createTransaction(token, account.id(), "-50.00", "USD", TransactionStatus.PENDING);
@@ -191,9 +191,9 @@ class TransactionControllerIT {
     void pendingTotalSumsPendingTransactionsOnlyAndDropsWhenPosted() {
         String token = loginAndGetToken();
         AccountResponse account = createAccount(token,
-                new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null, null));
+                new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null));
         AccountResponse other = createAccount(token,
-                new AccountRequest("Cash", CASH, "USD", null, null, null, null, null));
+                new AccountRequest("Cash", CASH, "USD", null, null, null, null));
         assertThat(account.pendingTotal()).isEqualByComparingTo("0");
 
         TransactionResponse pending =
@@ -226,7 +226,7 @@ class TransactionControllerIT {
     void creditCardPurchaseMakesBalanceMoreNegative() {
         String token = loginAndGetToken();
         AccountResponse card = createAccount(token, new AccountRequest(
-                "Visa", CREDIT, "USD", new BigDecimal("5000.00"), new BigDecimal("-200.00"), null, 10, 5));
+                "Visa", CREDIT, "USD", new BigDecimal("5000.00"), new BigDecimal("-200.00"), 10, 5));
 
         createTransaction(token, card.id(), "-50.00", "USD", TransactionStatus.POSTED);
         assertThat(getAccount(token, card.id()).currentBalance()).isEqualByComparingTo("-250.00");
@@ -239,7 +239,7 @@ class TransactionControllerIT {
     void currencyMismatchIsRejectedAndBalanceUnchanged() {
         String token = loginAndGetToken();
         AccountResponse account = createAccount(token,
-                new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null, null));
+                new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null));
 
         assertThatThrownBy(() -> createTransaction(token, account.id(), "-50.00", "EUR", TransactionStatus.POSTED))
                 .isInstanceOf(HttpClientErrorException.BadRequest.class);
@@ -258,7 +258,7 @@ class TransactionControllerIT {
     void updatePendingToPostedAndBackReconcilesBalance() {
         String token = loginAndGetToken();
         AccountResponse account = createAccount(token,
-                new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null, null));
+                new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null));
         TransactionResponse pending =
                 createTransaction(token, account.id(), "-50.00", "USD", TransactionStatus.PENDING);
         LocalDate postDate = LocalDate.now();
@@ -295,7 +295,7 @@ class TransactionControllerIT {
     void postedWithoutPostDateIsRejected() {
         String token = loginAndGetToken();
         AccountResponse account = createAccount(token,
-                new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null, null));
+                new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null));
         TransactionRequest noPostDate = new TransactionRequest(
                 account.id(), null, LocalDate.now(), null, new BigDecimal("-50.00"), "USD",
                 null, null, TransactionStatus.POSTED);
@@ -325,7 +325,7 @@ class TransactionControllerIT {
     void updateOfAnotherUsersTransactionIsNotFound() {
         String ownerToken = loginAndGetToken();
         AccountResponse account = createAccount(ownerToken,
-                new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null, null));
+                new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null));
         TransactionResponse txn =
                 createTransaction(ownerToken, account.id(), "-50.00", "USD", TransactionStatus.PENDING);
         String otherToken = loginAndGetToken();
@@ -349,7 +349,7 @@ class TransactionControllerIT {
                 .body(CategoryResponse.class);
         String token = loginAndGetToken();
         AccountResponse account = createAccount(token,
-                new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null, null));
+                new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null));
         TransactionRequest withForeignCategory = new TransactionRequest(
                 account.id(), foreignCategory.id(), LocalDate.now(), LocalDate.now(), new BigDecimal("-50.00"), "USD",
                 null, null, TransactionStatus.POSTED);
@@ -374,7 +374,7 @@ class TransactionControllerIT {
     void concurrentPendingToPostedUpdatesApplyBalanceOnce() throws Exception {
         String token = loginAndGetToken();
         AccountResponse account = createAccount(token,
-                new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null, null));
+                new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null));
         TransactionResponse pending =
                 createTransaction(token, account.id(), "-50.00", "USD", TransactionStatus.PENDING);
         TransactionRequest post = new TransactionRequest(
@@ -390,7 +390,7 @@ class TransactionControllerIT {
     void listFilteredByAnotherUsersAccountReturnsEmptyPage() {
         String ownerToken = loginAndGetToken();
         AccountResponse account = createAccount(ownerToken,
-                new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null, null));
+                new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null));
         createTransaction(ownerToken, account.id(), "-50.00", "USD", TransactionStatus.PENDING);
         String otherToken = loginAndGetToken();
 
@@ -408,7 +408,7 @@ class TransactionControllerIT {
     void deleteOfAnotherUsersTransactionReturns204AndKeepsIt() {
         String ownerToken = loginAndGetToken();
         AccountResponse account = createAccount(ownerToken,
-                new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null, null));
+                new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null));
         TransactionResponse posted =
                 createTransaction(ownerToken, account.id(), "-50.00", "USD", TransactionStatus.POSTED);
         String otherToken = loginAndGetToken();
@@ -428,7 +428,7 @@ class TransactionControllerIT {
     void concurrentDeletesReverseBalanceOnce() throws Exception {
         String token = loginAndGetToken();
         AccountResponse account = createAccount(token,
-                new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null, null));
+                new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null));
         TransactionResponse posted = createTransaction(token, account.id(), "-50.00", "USD", TransactionStatus.POSTED);
 
 

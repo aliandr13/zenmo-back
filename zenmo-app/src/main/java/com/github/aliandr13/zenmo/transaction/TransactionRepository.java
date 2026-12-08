@@ -43,6 +43,13 @@ public interface TransactionRepository {
     Map<UUID, BigDecimal> sumPendingByAccountForUserId(UUID userId);
 
     /**
+     * Returns the sum of the POSTED transactions of one account of the user posted after {@code date} (a transaction
+     * without a post date counts on its transaction date); 0 when there are none. The account's current balance minus
+     * this sum is its balance at the end of {@code date}.
+     */
+    BigDecimal sumPostedAfterByUserIdAndAccountId(UUID userId, UUID accountId, LocalDate date);
+
+    /**
      * Finds a transaction by id and owner user.
      */
     Optional<Transaction> findByIdAndUserId(UUID id, UUID userId);

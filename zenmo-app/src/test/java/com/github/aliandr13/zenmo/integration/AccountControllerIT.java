@@ -70,7 +70,7 @@ class AccountControllerIT {
 
         // CREATE account
         AccountRequest create =
-                new AccountRequest("Main Checking", CHECKING, "USD", null, null, null, null, null);
+                new AccountRequest("Main Checking", CHECKING, "USD", null, null, null, null);
         AccountResponse created = client.post()
                 .uri(base() + "/api/accounts")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -167,11 +167,11 @@ class AccountControllerIT {
     }
 
     private static AccountRequest request(String name, AccountType type) {
-        return new AccountRequest(name, type, "USD", null, null, null, null, null);
+        return new AccountRequest(name, type, "USD", null, null, null, null);
     }
 
     private static AccountPatchRequest rename(String name) {
-        return new AccountPatchRequest(name, null, null, null, null, null, null, null);
+        return new AccountPatchRequest(name, null, null, null, null, null, null);
     }
 
     private static void assertConflict(Throwable e) {
@@ -189,7 +189,7 @@ class AccountControllerIT {
         assertThatThrownBy(() -> create(token, request("Wallet", CHECKING)))
                 .satisfies(AccountControllerIT::assertConflict);
         assertThatThrownBy(() -> update(token, cash.id(),
-                new AccountPatchRequest(null, CHECKING, null, null, null, null, null, null)))
+                new AccountPatchRequest(null, CHECKING, null, null, null, null, null)))
                 .satisfies(AccountControllerIT::assertConflict);
         assertThat(get(token, cash.id()).type()).isEqualTo(CASH);
     }
@@ -257,10 +257,10 @@ class AccountControllerIT {
 
         for (String currency : List.of("   ", "U$D", "US", "USDX")) {
             assertThatThrownBy(() -> update(token, own.id(),
-                    new AccountPatchRequest(null, null, currency, null, null, null, null, null)))
+                    new AccountPatchRequest(null, null, currency, null, null, null, null)))
                     .isInstanceOf(HttpClientErrorException.BadRequest.class);
             assertThatThrownBy(() -> create(token,
-                    new AccountRequest("Other", CHECKING, currency, null, null, null, null, null)))
+                    new AccountRequest("Other", CHECKING, currency, null, null, null, null)))
                     .isInstanceOf(HttpClientErrorException.BadRequest.class);
         }
         assertThat(get(token, own.id()).currency()).isEqualTo("USD");
@@ -293,7 +293,7 @@ class AccountControllerIT {
     void concurrentUpdatesDoNotLoseBalanceChangesOfPostedTransactions() throws Exception {
         String token = loginAndGetToken();
         AccountResponse account = create(token,
-                new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null, null));
+                new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null));
         TransactionRequest purchase = new TransactionRequest(account.id(), null, LocalDate.now(), LocalDate.now(),
                 new BigDecimal("-10.00"), "USD", null, null, TransactionStatus.POSTED);
         int pairs = 20;
