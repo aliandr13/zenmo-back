@@ -5,7 +5,7 @@ import java.time.YearMonth;
 
 /**
  * Date rules of a credit card's monthly cycle. A day of month past the end of a month (e.g. 31 in April) falls on the
- * month's last day. Same rules as the {@code V7__statement.sql} data migration.
+ * month's last day.
  */
 public final class CreditCycle {
 
