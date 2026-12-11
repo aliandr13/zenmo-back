@@ -1,4 +1,5 @@
-# Dependabot version updates (aliandr13/zenmo#5): weekly, minor + patch grouped into one PR per ecosystem.
+# Dependabot version updates (aliandr13/zenmo#5), weekly. maven: minor + patch in one grouped PR, majors as
+# separate PRs. github-actions and docker: one grouped PR with all updates, majors included.
 # Not covered (bump by hand): postgres:18 in docker-compose.yml and in the Testcontainers setup (keep them equal).
 version: 2
 updates:
