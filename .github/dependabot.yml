@@ -1,0 +1,49 @@
+# Dependabot version updates (aliandr13/zenmo#5), weekly. maven: minor + patch in one grouped PR, majors as
+# separate PRs. github-actions and docker: one grouped PR with all updates, majors included.
+# docker-compose: watches postgres:18 (major tag only, so a PR means postgres:19); then update the copy in
+# PostgresTestcontainer (a Java string, not covered) to match.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns: ['*']
+
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      maven-minor-patch:
+        patterns: ['*']
+        update-types: [minor, patch]
+
+  # Dockerfile and Dockerfile.migrate
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    ignore:
+      # Stay on Java 25 / Maven 3 (major moves are done by hand together with java.version)
+      - dependency-name: eclipse-temurin
+        update-types: ['version-update:semver-major']
+      - dependency-name: maven
+        update-types: ['version-update:semver-major']
+    groups:
+      docker:
+        patterns: ['*']
+
+  # docker-compose.yml: postgres:18 only (our own ghcr.io/aliandr13/* images are :latest, built by CI)
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    ignore:
+      - dependency-name: ghcr.io/aliandr13/*
