@@ -1,0 +1,38 @@
+# Dependabot version updates (aliandr13/zenmo#5): weekly, minor + patch grouped into one PR per ecosystem.
+# Not covered (bump by hand): postgres:18 in docker-compose.yml and in the Testcontainers setup (keep them equal).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns: ['*']
+
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      maven-minor-patch:
+        patterns: ['*']
+        update-types: [minor, patch]
+
+  # Dockerfile and Dockerfile.migrate
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    ignore:
+      # Stay on Java 25 / Maven 3 (major moves are done by hand together with java.version)
+      - dependency-name: eclipse-temurin
+        update-types: ['version-update:semver-major']
+      - dependency-name: maven
+        update-types: ['version-update:semver-major']
+    groups:
+      docker:
+        patterns: ['*']
