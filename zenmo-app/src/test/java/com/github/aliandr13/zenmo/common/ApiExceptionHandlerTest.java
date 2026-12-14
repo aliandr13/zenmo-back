@@ -5,20 +5,29 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.CannotGetJdbcConnectionException;
+import org.springframework.jdbc.UncategorizedSQLException;
 import org.springframework.jdbc.support.SQLErrorCodeSQLExceptionTranslator;
+import org.springframework.jdbc.support.SQLExceptionSubclassTranslator;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
@@ -216,6 +225,76 @@ class ApiExceptionHandlerTest {
                 .translate("update", "UPDATE account", new SQLException("ERROR: deadlock detected", "40P01"));
 
         assertThat(translated).isInstanceOf(PessimisticLockingFailureException.class);
+    }
+
+    @Test
+    void postgresLockTimeoutIsLeftUncategorizedByTheDefaultTranslator() {
+        // Why handleUncategorizedSql exists: JdbcTemplate's default translator (no sql-error-codes.xml on the
+        // classpath) doesn't map SQLSTATE 55P03 (lock_not_available). DbTimeoutsIT checks it end to end.
+        DataAccessException translated = new SQLExceptionSubclassTranslator()
+                .translate("select", "SELECT ... FOR UPDATE", lockTimeout());
+
+        // null = no category: JdbcTemplate then throws an UncategorizedSQLException
+        assertThat(translated).isNull();
+    }
+
+    @Test
+    void handleUncategorizedSqlMapsLockTimeoutToConflictAskingToRetry() {
+        UncategorizedSQLException ex = new UncategorizedSQLException("select", "SELECT ... FOR UPDATE", lockTimeout());
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        given(request.getRequestURI()).willReturn("/api/accounts/1");
+
+        ResponseEntity<ApiError> response = handler.handleUncategorizedSql(ex, request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().path()).isEqualTo("/api/accounts/1");
+        assertThat(response.getBody().message())
+                .isEqualTo("The data was changed by another request at the same time. Please retry.");
+    }
+
+    @Test
+    void handleUncategorizedSqlMapsOtherSqlStatesToInternalServerError() {
+        UncategorizedSQLException ex = new UncategorizedSQLException("select", "SELECT 1",
+                new SQLException("ERROR: something else", "XX000"));
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        given(request.getRequestURL()).willReturn(new StringBuffer("http://localhost/api/x"));
+        given(request.getRequestURI()).willReturn("/api/x");
+
+        ResponseEntity<ApiError> response = handler.handleUncategorizedSql(ex, request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().message()).isEqualTo("Unexpected error");
+    }
+
+    @ParameterizedTest
+    @MethodSource("databaseUnavailableExceptions")
+    void handleDatabaseUnavailableReturns503AskingToRetry(Exception ex) {
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        given(request.getRequestURI()).willReturn("/api/auth/refresh");
+
+        ResponseEntity<ApiError> response = handler.handleDatabaseUnavailable(ex, request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        ApiError body = response.getBody();
+        assertThat(body).isNotNull();
+        assertThat(body.status()).isEqualTo(503);
+        assertThat(body.path()).isEqualTo("/api/auth/refresh");
+        assertThat(body.message()).isEqualTo("Service temporarily unavailable. Please retry.");
+    }
+
+    static Stream<Exception> databaseUnavailableExceptions() {
+        SQLException refused = new SQLException("Connection to localhost:5432 refused", "08001");
+        return Stream.of(
+                new CannotCreateTransactionException("Could not open JDBC Connection for transaction", refused),
+                new CannotGetJdbcConnectionException("Failed to obtain JDBC Connection", refused),
+                new DataAccessResourceFailureException("An I/O error occurred while sending to the backend"),
+                new QueryTimeoutException("canceling statement due to statement timeout"));
+    }
+
+    private static SQLException lockTimeout() {
+        return new SQLException("ERROR: canceling statement due to lock timeout", "55P03");
     }
 
     @Test

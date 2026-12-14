@@ -3,19 +3,25 @@ package com.github.aliandr13.zenmo.common;
 import com.github.aliandr13.zenmo.auth.InvalidRefreshTokenException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.NestedExceptionUtils;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.UncategorizedSQLException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -28,6 +34,9 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @Slf4j
 @RestControllerAdvice
 public class ApiExceptionHandler {
+
+    /** PostgreSQL {@code lock_not_available}: a {@code lock_timeout} expired. */
+    private static final String LOCK_NOT_AVAILABLE = "55P03";
 
     /**
      * Handles validation errors.
@@ -155,6 +164,36 @@ public class ApiExceptionHandler {
             PessimisticLockingFailureException ex, HttpServletRequest request) {
         log.warn("Lock conflict at {}: {}", request.getRequestURI(), ex.getMostSpecificCause().getMessage());
         return error(HttpStatus.CONFLICT, "The data was changed by another request at the same time. Please retry.",
+                request.getRequestURI(), null);
+    }
+
+    /**
+     * Handles a lock timeout ({@code lock_timeout}, SQLState {@code 55P03}) like {@link #handleLockingFailure}: 409,
+     * retry. {@code JdbcTemplate}'s default translator ({@code SQLExceptionSubclassTranslator}) leaves that state
+     * uncategorized. Any other uncategorized SQL error is a 500.
+     */
+    @ExceptionHandler(UncategorizedSQLException.class)
+    public ResponseEntity<ApiError> handleUncategorizedSql(
+            UncategorizedSQLException ex, HttpServletRequest request) {
+        SQLException sqlException = ex.getSQLException();
+        if (sqlException != null && LOCK_NOT_AVAILABLE.equals(sqlException.getSQLState())) {
+            return handleLockingFailure(new PessimisticLockingFailureException(ex.getMessage(), ex), request);
+        }
+        return handleOther(ex, request);
+    }
+
+    /**
+     * Handles a database that can't be reached or doesn't answer in time: no connection within Hikari's
+     * {@code connection-timeout} ({@link CannotCreateTransactionException} when a {@code @Transactional} method starts,
+     * {@code CannotGetJdbcConnectionException} otherwise), a lost connection or socket timeout, or a query cancelled by
+     * {@code statement_timeout}. 503, so clients show "try again later" (web: {@code /unavailable}, iOS: Retry).
+     */
+    @ExceptionHandler({CannotCreateTransactionException.class, DataAccessResourceFailureException.class,
+            QueryTimeoutException.class})
+    public ResponseEntity<ApiError> handleDatabaseUnavailable(Exception ex, HttpServletRequest request) {
+        log.warn("Database unavailable at {}: {}", request.getRequestURI(),
+                NestedExceptionUtils.getMostSpecificCause(ex).getMessage());
+        return error(HttpStatus.SERVICE_UNAVAILABLE, "Service temporarily unavailable. Please retry.",
                 request.getRequestURI(), null);
     }
 
