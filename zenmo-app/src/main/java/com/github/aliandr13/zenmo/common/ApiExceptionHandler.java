@@ -3,19 +3,26 @@ package com.github.aliandr13.zenmo.common;
 import com.github.aliandr13.zenmo.auth.InvalidRefreshTokenException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.NestedExceptionUtils;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.UncategorizedSQLException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -28,6 +35,11 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @Slf4j
 @RestControllerAdvice
 public class ApiExceptionHandler {
+
+    /** PostgreSQL {@code lock_not_available}: a {@code lock_timeout} expired. */
+    private static final String LOCK_NOT_AVAILABLE = "55P03";
+
+    private static final String AUTH_PATH = "/api/auth/";
 
     /**
      * Handles validation errors.
@@ -148,14 +160,75 @@ public class ApiExceptionHandler {
     /**
      * Handles a transaction the database aborted because of a lock conflict with a concurrent request: a deadlock
      * (e.g. deleting an account while one of its transfers is changed), a lock timeout or a serialization failure.
-     * Nothing was saved, and the same request normally succeeds when retried.
+     * Nothing was saved, and the same request normally succeeds when retried. Under {@code /api/auth/} it is a 503,
+     * not a 409: iOS treats a 4xx from {@code /api/auth/refresh} as a rejected token and logs the user out.
      */
     @ExceptionHandler(PessimisticLockingFailureException.class)
     public ResponseEntity<ApiError> handleLockingFailure(
             PessimisticLockingFailureException ex, HttpServletRequest request) {
         log.warn("Lock conflict at {}: {}", request.getRequestURI(), ex.getMostSpecificCause().getMessage());
+        if (request.getRequestURI().startsWith(AUTH_PATH)) {
+            return serviceUnavailable(request);
+        }
         return error(HttpStatus.CONFLICT, "The data was changed by another request at the same time. Please retry.",
                 request.getRequestURI(), null);
+    }
+
+    /**
+     * Handles a lock timeout ({@code lock_timeout}, SQLState {@code 55P03}) like {@link #handleLockingFailure}: 409,
+     * retry. {@code JdbcTemplate}'s default translator ({@code SQLExceptionSubclassTranslator}) leaves that state
+     * uncategorized. Any other uncategorized SQL error is a 500.
+     */
+    @ExceptionHandler(UncategorizedSQLException.class)
+    public ResponseEntity<ApiError> handleUncategorizedSql(
+            UncategorizedSQLException ex, HttpServletRequest request) {
+        SQLException sqlException = ex.getSQLException();
+        if (sqlException != null && LOCK_NOT_AVAILABLE.equals(sqlException.getSQLState())) {
+            return handleLockingFailure(new PessimisticLockingFailureException(ex.getMessage(), ex), request);
+        }
+        return handleOther(ex, request);
+    }
+
+    /**
+     * Handles a database that can't be reached or doesn't answer in time: no connection within Hikari's
+     * {@code connection-timeout} ({@link CannotCreateTransactionException} when a {@code @Transactional} method starts,
+     * {@code CannotGetJdbcConnectionException} otherwise), or a lost connection or socket timeout. 503, so clients
+     * say "try again later" (iOS: Retry; web: the API's message, or {@code /unavailable} from the router guard).
+     */
+    @ExceptionHandler({CannotCreateTransactionException.class, DataAccessResourceFailureException.class})
+    public ResponseEntity<ApiError> handleDatabaseUnavailable(Exception ex, HttpServletRequest request) {
+        log.warn("Database unavailable at {}: {}", request.getRequestURI(),
+                NestedExceptionUtils.getMostSpecificCause(ex).getMessage());
+        return serviceUnavailable(request);
+    }
+
+    /**
+     * Handles a query cancelled by {@code statement_timeout}: a 503 for the client like
+     * {@link #handleDatabaseUnavailable}, but logged as an error with the SQL (in the message) and the stack trace,
+     * since a slow query is usually slow every time and is a bug to fix, not an outage.
+     */
+    @ExceptionHandler(QueryTimeoutException.class)
+    public ResponseEntity<ApiError> handleQueryTimeout(QueryTimeoutException ex, HttpServletRequest request) {
+        log.error("Query timed out at {}: {}", request.getRequestURI(), ex.getMessage(), ex);
+        return serviceUnavailable(request);
+    }
+
+    /**
+     * Handles a JDBC commit or rollback that failed with an error the translator couldn't categorize: in practice the
+     * connection broke during the transaction (socket timeout, Postgres restarted), and the rollback on it then failed
+     * with Hikari's "Connection is closed" (no SQLState), replacing the original error. 503 like
+     * {@link #handleDatabaseUnavailable}. Other transaction failures are a 500.
+     */
+    @ExceptionHandler(TransactionSystemException.class)
+    public ResponseEntity<ApiError> handleTransactionSystemFailure(
+            TransactionSystemException ex, HttpServletRequest request) {
+        if (!(ex.getCause() instanceof SQLException)) {
+            return handleOther(ex, request);
+        }
+        Throwable original = ex.getApplicationException();
+        log.warn("Database connection lost at {}: {} (original error: {})", request.getRequestURI(),
+                ex.getMostSpecificCause().getMessage(), original == null ? "none" : original.getMessage());
+        return serviceUnavailable(request);
     }
 
     /**
@@ -181,6 +254,11 @@ public class ApiExceptionHandler {
         log.error("Unexpected error: {} at {}", ex.getMessage(), request.getRequestURL(), ex);
         return error(
                 HttpStatus.INTERNAL_SERVER_ERROR, "Unexpected error", request.getRequestURI(), null);
+    }
+
+    private ResponseEntity<ApiError> serviceUnavailable(HttpServletRequest request) {
+        return error(HttpStatus.SERVICE_UNAVAILABLE, "Service temporarily unavailable. Please retry.",
+                request.getRequestURI(), null);
     }
 
     private ResponseEntity<ApiError> error(
