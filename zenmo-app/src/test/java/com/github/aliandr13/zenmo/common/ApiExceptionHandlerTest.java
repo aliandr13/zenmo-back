@@ -28,6 +28,7 @@ import org.springframework.security.authentication.AuthenticationCredentialsNotF
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
@@ -266,6 +267,65 @@ class ApiExceptionHandlerTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().message()).isEqualTo("Unexpected error");
+    }
+
+    @ParameterizedTest
+    @MethodSource("lockingFailures")
+    void handleLockingFailureUnderAuthReturns503SoIosKeepsTheSession(PessimisticLockingFailureException ex) {
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        given(request.getRequestURI()).willReturn("/api/auth/refresh");
+
+        ResponseEntity<ApiError> response = handler.handleLockingFailure(ex, request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().message()).isEqualTo("Service temporarily unavailable. Please retry.");
+    }
+
+    static Stream<PessimisticLockingFailureException> lockingFailures() {
+        return Stream.of(
+                new CannotAcquireLockException("lock timeout", lockTimeout()),
+                new CannotAcquireLockException("deadlock", new SQLException("ERROR: deadlock detected", "40P01")));
+    }
+
+    @Test
+    void handleUncategorizedSqlMapsLockTimeoutUnderAuthTo503() {
+        UncategorizedSQLException ex = new UncategorizedSQLException("delete", "DELETE FROM refresh_token",
+                lockTimeout());
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        given(request.getRequestURI()).willReturn("/api/auth/refresh");
+
+        ResponseEntity<ApiError> response = handler.handleUncategorizedSql(ex, request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+    }
+
+    @Test
+    void handleTransactionSystemFailureMapsFailedJdbcRollbackTo503() {
+        TransactionSystemException ex = new TransactionSystemException("JDBC rollback failed",
+                new SQLException("Connection is closed"));
+        ex.initApplicationException(new DataAccessResourceFailureException("I/O error"));
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        given(request.getRequestURI()).willReturn("/api/accounts/1");
+
+        ResponseEntity<ApiError> response = handler.handleTransactionSystemFailure(ex, request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().path()).isEqualTo("/api/accounts/1");
+        assertThat(response.getBody().message()).isEqualTo("Service temporarily unavailable. Please retry.");
+    }
+
+    @Test
+    void handleTransactionSystemFailureWithoutSqlCauseReturns500() {
+        TransactionSystemException ex = new TransactionSystemException("Transaction timed out");
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        given(request.getRequestURL()).willReturn(new StringBuffer("http://localhost/api/x"));
+        given(request.getRequestURI()).willReturn("/api/x");
+
+        ResponseEntity<ApiError> response = handler.handleTransactionSystemFailure(ex, request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
     }
 
     @ParameterizedTest

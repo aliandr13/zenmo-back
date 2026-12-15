@@ -22,6 +22,7 @@ import org.springframework.security.authentication.AuthenticationCredentialsNotF
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -37,6 +38,8 @@ public class ApiExceptionHandler {
 
     /** PostgreSQL {@code lock_not_available}: a {@code lock_timeout} expired. */
     private static final String LOCK_NOT_AVAILABLE = "55P03";
+
+    private static final String AUTH_PATH = "/api/auth/";
 
     /**
      * Handles validation errors.
@@ -157,12 +160,16 @@ public class ApiExceptionHandler {
     /**
      * Handles a transaction the database aborted because of a lock conflict with a concurrent request: a deadlock
      * (e.g. deleting an account while one of its transfers is changed), a lock timeout or a serialization failure.
-     * Nothing was saved, and the same request normally succeeds when retried.
+     * Nothing was saved, and the same request normally succeeds when retried. Under {@code /api/auth/} it is a 503,
+     * not a 409: iOS treats a 4xx from {@code /api/auth/refresh} as a rejected token and logs the user out.
      */
     @ExceptionHandler(PessimisticLockingFailureException.class)
     public ResponseEntity<ApiError> handleLockingFailure(
             PessimisticLockingFailureException ex, HttpServletRequest request) {
         log.warn("Lock conflict at {}: {}", request.getRequestURI(), ex.getMostSpecificCause().getMessage());
+        if (request.getRequestURI().startsWith(AUTH_PATH)) {
+            return serviceUnavailable(request);
+        }
         return error(HttpStatus.CONFLICT, "The data was changed by another request at the same time. Please retry.",
                 request.getRequestURI(), null);
     }
@@ -193,8 +200,25 @@ public class ApiExceptionHandler {
     public ResponseEntity<ApiError> handleDatabaseUnavailable(Exception ex, HttpServletRequest request) {
         log.warn("Database unavailable at {}: {}", request.getRequestURI(),
                 NestedExceptionUtils.getMostSpecificCause(ex).getMessage());
-        return error(HttpStatus.SERVICE_UNAVAILABLE, "Service temporarily unavailable. Please retry.",
-                request.getRequestURI(), null);
+        return serviceUnavailable(request);
+    }
+
+    /**
+     * Handles a JDBC commit or rollback that failed with an error the translator couldn't categorize: in practice the
+     * connection broke during the transaction (socket timeout, Postgres restarted), and the rollback on it then failed
+     * with Hikari's "Connection is closed" (no SQLState), replacing the original error. 503 like
+     * {@link #handleDatabaseUnavailable}. Other transaction failures are a 500.
+     */
+    @ExceptionHandler(TransactionSystemException.class)
+    public ResponseEntity<ApiError> handleTransactionSystemFailure(
+            TransactionSystemException ex, HttpServletRequest request) {
+        if (!(ex.getCause() instanceof SQLException)) {
+            return handleOther(ex, request);
+        }
+        Throwable original = ex.getApplicationException();
+        log.warn("Database connection lost at {}: {} (original error: {})", request.getRequestURI(),
+                ex.getMostSpecificCause().getMessage(), original == null ? "none" : original.getMessage());
+        return serviceUnavailable(request);
     }
 
     /**
@@ -220,6 +244,11 @@ public class ApiExceptionHandler {
         log.error("Unexpected error: {} at {}", ex.getMessage(), request.getRequestURL(), ex);
         return error(
                 HttpStatus.INTERNAL_SERVER_ERROR, "Unexpected error", request.getRequestURI(), null);
+    }
+
+    private ResponseEntity<ApiError> serviceUnavailable(HttpServletRequest request) {
+        return error(HttpStatus.SERVICE_UNAVAILABLE, "Service temporarily unavailable. Please retry.",
+                request.getRequestURI(), null);
     }
 
     private ResponseEntity<ApiError> error(

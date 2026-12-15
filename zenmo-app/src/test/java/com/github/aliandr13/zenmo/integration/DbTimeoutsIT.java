@@ -6,6 +6,8 @@ import com.github.aliandr13.zenmo.account.dto.AccountResponse;
 import com.github.aliandr13.zenmo.auth.dto.LoginRequest;
 import com.github.aliandr13.zenmo.auth.dto.RegisterRequest;
 import com.github.aliandr13.zenmo.auth.dto.TokensResponse;
+import com.github.aliandr13.zenmo.common.ApiError;
+import com.github.aliandr13.zenmo.common.ApiExceptionHandler;
 import com.github.aliandr13.zenmo.support.PostgresTestcontainer;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -15,14 +17,19 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import static com.github.aliandr13.zenmo.account.AccountType.CHECKING;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchException;
 
 /**
  * The DB timeouts from {@code spring.datasource.hikari.*} (#16) reach the Postgres session and end a blocked or slow
@@ -40,6 +47,9 @@ class DbTimeoutsIT {
 
     @Autowired
     private TransactionTemplate transactionTemplate;
+
+    @Autowired
+    private ApiExceptionHandler apiExceptionHandler;
 
     @Test
     void sessionHasConfiguredTimeouts() {
@@ -83,6 +93,20 @@ class DbTimeoutsIT {
         assertThatThrownBy(() -> jdbcTemplate.queryForObject("SELECT pg_sleep(10)", String.class))
                 .isInstanceOf(QueryTimeoutException.class)
                 .hasMessageContaining("statement timeout");
+    }
+
+    @Test
+    void connectionLostInsideTransactionIsMappedTo503() {
+        // The backend dies mid-transaction; the rollback on the dead connection fails and replaces the original error
+        Exception thrown = catchException(() -> transactionTemplate.executeWithoutResult(status ->
+                jdbcTemplate.queryForObject("SELECT pg_terminate_backend(pg_backend_pid())", Boolean.class)));
+        assertThat(thrown).isInstanceOf(TransactionSystemException.class);
+
+        MockHttpServletRequest request = new MockHttpServletRequest("PATCH", "/api/accounts/1");
+        ResponseEntity<ApiError> response =
+                apiExceptionHandler.handleTransactionSystemFailure((TransactionSystemException) thrown, request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
     }
 
     private String base() {
