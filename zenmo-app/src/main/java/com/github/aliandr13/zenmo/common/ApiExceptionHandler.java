@@ -192,14 +192,24 @@ public class ApiExceptionHandler {
     /**
      * Handles a database that can't be reached or doesn't answer in time: no connection within Hikari's
      * {@code connection-timeout} ({@link CannotCreateTransactionException} when a {@code @Transactional} method starts,
-     * {@code CannotGetJdbcConnectionException} otherwise), a lost connection or socket timeout, or a query cancelled by
-     * {@code statement_timeout}. 503, so clients show "try again later" (web: {@code /unavailable}, iOS: Retry).
+     * {@code CannotGetJdbcConnectionException} otherwise), or a lost connection or socket timeout. 503, so clients
+     * say "try again later" (iOS: Retry; web: the API's message, or {@code /unavailable} from the router guard).
      */
-    @ExceptionHandler({CannotCreateTransactionException.class, DataAccessResourceFailureException.class,
-            QueryTimeoutException.class})
+    @ExceptionHandler({CannotCreateTransactionException.class, DataAccessResourceFailureException.class})
     public ResponseEntity<ApiError> handleDatabaseUnavailable(Exception ex, HttpServletRequest request) {
         log.warn("Database unavailable at {}: {}", request.getRequestURI(),
                 NestedExceptionUtils.getMostSpecificCause(ex).getMessage());
+        return serviceUnavailable(request);
+    }
+
+    /**
+     * Handles a query cancelled by {@code statement_timeout}: a 503 for the client like
+     * {@link #handleDatabaseUnavailable}, but logged as an error with the SQL (in the message) and the stack trace,
+     * since a slow query is usually slow every time and is a bug to fix, not an outage.
+     */
+    @ExceptionHandler(QueryTimeoutException.class)
+    public ResponseEntity<ApiError> handleQueryTimeout(QueryTimeoutException ex, HttpServletRequest request) {
+        log.error("Query timed out at {}: {}", request.getRequestURI(), ex.getMessage(), ex);
         return serviceUnavailable(request);
     }
 

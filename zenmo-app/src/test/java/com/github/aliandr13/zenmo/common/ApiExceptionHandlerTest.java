@@ -349,8 +349,22 @@ class ApiExceptionHandlerTest {
         return Stream.of(
                 new CannotCreateTransactionException("Could not open JDBC Connection for transaction", refused),
                 new CannotGetJdbcConnectionException("Failed to obtain JDBC Connection", refused),
-                new DataAccessResourceFailureException("An I/O error occurred while sending to the backend"),
-                new QueryTimeoutException("canceling statement due to statement timeout"));
+                new DataAccessResourceFailureException("An I/O error occurred while sending to the backend"));
+    }
+
+    @Test
+    void handleQueryTimeoutReturns503AskingToRetry() {
+        QueryTimeoutException ex = new QueryTimeoutException(
+                "PreparedStatementCallback; SQL [SELECT ...]; ERROR: canceling statement due to statement timeout");
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        given(request.getRequestURI()).willReturn("/api/transactions");
+
+        ResponseEntity<ApiError> response = handler.handleQueryTimeout(ex, request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().path()).isEqualTo("/api/transactions");
+        assertThat(response.getBody().message()).isEqualTo("Service temporarily unavailable. Please retry.");
     }
 
     private static SQLException lockTimeout() {

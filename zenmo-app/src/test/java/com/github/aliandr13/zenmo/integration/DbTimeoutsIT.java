@@ -83,7 +83,8 @@ class DbTimeoutsIT {
                     .toBodilessEntity())
                     .isInstanceOfSatisfying(HttpClientErrorException.Conflict.class, e ->
                             assertThat(e.getResponseBodyAsString()).contains("Please retry"));
-            assertThat((System.nanoTime() - start) / 1_000_000).isLessThan(4_000);
+            // It waited for the lock (lock_timeout=1s), then gave up; the upper bound only catches a hang
+            assertThat((System.nanoTime() - start) / 1_000_000).isBetween(900L, 15_000L);
         });
     }
 
