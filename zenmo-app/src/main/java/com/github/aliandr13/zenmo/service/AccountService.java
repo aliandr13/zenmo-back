@@ -27,6 +27,7 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -164,7 +165,8 @@ public class AccountService {
         if (!merged.getCurrency().equalsIgnoreCase(existing.getCurrency())
                 && billRepository.existsByAccountIdWithOtherCurrency(user.userId(), id, merged.getCurrency())) {
             throw rejected("update", id, new ConflictException(
-                    "Bills paid from this account use " + existing.getCurrency()
+                    // Bills store the currency upper-case; the account may hold it as entered.
+                    "Bills paid from this account use " + existing.getCurrency().toUpperCase(Locale.ROOT)
                             + "; change or unlink them before changing the currency"));
         }
         Map<AccountColumn, Object> changes = changedColumns(existing, merged);

@@ -289,7 +289,7 @@ class AccountServiceTest {
     @Test
     void updateOfCurrencyIsConflictWhileBillsUseTheOldOne() {
         UUID accountId = UUID.randomUUID();
-        UUID userId = givenExisting(checking(accountId, UUID.randomUUID()));
+        UUID userId = givenExisting(checking(accountId, UUID.randomUUID()).toBuilder().currency("usd").build());
         given(billRepository.existsByAccountIdWithOtherCurrency(userId, accountId, "EUR")).willReturn(true);
 
         assertThatThrownBy(() -> accountService.update(accountId,
