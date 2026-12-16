@@ -38,6 +38,13 @@ public class TransactionJdbcRepository implements TransactionRepository {
     private static final String GET_BY_TRANSFER_ID_AND_USER_FOR_UPDATE =
             "SELECT * FROM transactions WHERE transfer_id = ? AND user_id = ? ORDER BY id FOR UPDATE";
 
+    private static final String GET_BY_LOAN_PAYMENT_ID_AND_USER =
+            "SELECT * FROM transactions WHERE loan_payment_id = ? AND user_id = ? ORDER BY id";
+    private static final String GET_BY_LOAN_PAYMENT_ID_AND_USER_FOR_UPDATE =
+            "SELECT * FROM transactions WHERE loan_payment_id = ? AND user_id = ? ORDER BY id FOR UPDATE";
+    private static final String DELETE_BY_LOAN_PAYMENT_ID =
+            "DELETE FROM transactions WHERE loan_payment_id = ? AND user_id = ?";
+
     // List and get-by-id queries return each row plus the account of the other leg when the row is part of a
     // transfer (counterpart_account_id). The join is scoped to the user and uses transactions_transfer_id_idx.
     // List order: newest first, with a unique tie-breaker so LIMIT/OFFSET pages are deterministic (no row on two
@@ -99,8 +106,9 @@ public class TransactionJdbcRepository implements TransactionRepository {
     private static final String INSERT =
             """
             INSERT INTO transactions (id, user_id, account_id, category_id, transaction_date, post_date, amount,
-                                      currency, description, merchant, status, created_at, transfer_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                      currency, description, merchant, status, created_at, transfer_id,
+                                      loan_payment_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """;
     private static final String UPDATE =
             """
@@ -180,6 +188,21 @@ public class TransactionJdbcRepository implements TransactionRepository {
     }
 
     @Override
+    public List<Transaction> findByLoanPaymentIdAndUserId(UUID loanPaymentId, UUID userId) {
+        return jdbcTemplate.query(GET_BY_LOAN_PAYMENT_ID_AND_USER, ROW_MAPPER, loanPaymentId, userId);
+    }
+
+    @Override
+    public List<Transaction> findByLoanPaymentIdAndUserIdForUpdate(UUID loanPaymentId, UUID userId) {
+        return jdbcTemplate.query(GET_BY_LOAN_PAYMENT_ID_AND_USER_FOR_UPDATE, ROW_MAPPER, loanPaymentId, userId);
+    }
+
+    @Override
+    public int deleteByLoanPaymentIdAndUserId(UUID loanPaymentId, UUID userId) {
+        return jdbcTemplate.update(DELETE_BY_LOAN_PAYMENT_ID, loanPaymentId, userId);
+    }
+
+    @Override
     public void save(Transaction txn) {
         jdbcTemplate.update(INSERT,
                 txn.getId(),
@@ -194,7 +217,8 @@ public class TransactionJdbcRepository implements TransactionRepository {
                 txn.getMerchant(),
                 txn.getStatus().name(),
                 Timestamp.from(txn.getCreatedAt()),
-                txn.getTransferId());
+                txn.getTransferId(),
+                txn.getLoanPaymentId());
     }
 
     @Override
@@ -257,7 +281,8 @@ public class TransactionJdbcRepository implements TransactionRepository {
                 .merchant(rs.getString("merchant"))
                 .status(TransactionStatus.valueOf(rs.getString("status")))
                 .createdAt(rs.getTimestamp("created_at").toInstant())
-                .transferId(toUuid(rs.getString("transfer_id")));
+                .transferId(toUuid(rs.getString("transfer_id")))
+                .loanPaymentId(toUuid(rs.getString("loan_payment_id")));
     }
 
     private static UUID toUuid(String value) {

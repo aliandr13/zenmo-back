@@ -39,4 +39,9 @@ public class Transaction {
      * other leg; {@code null} if that account was deleted), never stored.
      */
     private UUID counterpartAccountId;
+    /**
+     * The loan payment this transaction belongs to (a transfer leg, the payment on the loan, or its interest);
+     * {@code null} otherwise. Such transactions are changed only through the loan payment endpoints.
+     */
+    private UUID loanPaymentId;
 }

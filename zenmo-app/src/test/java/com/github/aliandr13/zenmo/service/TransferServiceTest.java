@@ -157,6 +157,23 @@ class TransferServiceTest {
     }
 
     @Test
+    void createRejectsTransfersFromOrToALoan() {
+        UUID loan = new UUID(0, 9);
+        givenAccount(checking, "USD", false);
+        given(accountRepository.findByIdAndUserId(loan, userId)).willReturn(Optional.of(Account.builder()
+                .id(loan).userId(userId).name("Car").type(AccountType.LOAN).currency("USD")
+                .currentBalance(new BigDecimal("-100.00")).createdAt(Instant.now()).build()));
+
+        assertThatThrownBy(() -> transferService.create(request(checking, loan, "1.00", TransactionStatus.POSTED)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Money moves on a loan only through its loan payments");
+        assertThatThrownBy(() -> transferService.create(request(loan, checking, "1.00", TransactionStatus.POSTED)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Money moves on a loan only through its loan payments");
+        verify(transactionRepository, never()).save(any());
+    }
+
+    @Test
     void createRejectsDifferentCurrencies() {
         givenAccount(checking, "USD", false);
         givenAccount(card, "EUR", false);
@@ -317,6 +334,28 @@ class TransferServiceTest {
         verify(transactionRepository).deleteByTransferIdAndUserId(transferId, userId);
         verify(accountRepository).adjustBalance(checking, userId, new BigDecimal("100.00"));
         verify(accountRepository).adjustBalance(card, userId, new BigDecimal("-100.00"));
+    }
+
+    @Test
+    void updateAndDeleteRejectLoanPaymentTransferWithConflict() {
+        Transaction out = leg(checking, "-100.00", TransactionStatus.POSTED);
+        Transaction in = leg(card, "100.00", TransactionStatus.POSTED);
+        out.setLoanPaymentId(UUID.randomUUID());
+        in.setLoanPaymentId(out.getLoanPaymentId());
+        given(transactionRepository.findByTransferIdAndUserIdForUpdate(transferId, userId))
+                .willReturn(List.of(out, in));
+
+        assertThatThrownBy(() -> transferService.update(transferId,
+                request(checking, card, "50.00", TransactionStatus.POSTED)))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("part of a loan payment");
+        assertThatThrownBy(() -> transferService.delete(transferId))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("part of a loan payment");
+
+        verify(transactionRepository, never()).update(any());
+        verify(transactionRepository, never()).deleteByTransferIdAndUserId(any(), any());
+        verify(accountRepository, never()).adjustBalance(any(), any(), any());
     }
 
     @Test

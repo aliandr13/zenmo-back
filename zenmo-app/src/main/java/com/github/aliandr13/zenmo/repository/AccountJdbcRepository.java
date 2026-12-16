@@ -5,6 +5,7 @@ import com.github.aliandr13.zenmo.account.AccountColumn;
 import com.github.aliandr13.zenmo.account.AccountType;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -31,8 +32,8 @@ public class AccountJdbcRepository implements AccountRepository {
     private static final String INSERT =
             """
             INSERT INTO account (id, user_id, name, type, currency, credit_limit, current_balance, payment_due_day,
-                                 closing_day, archived, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                 closing_day, archived, created_at, loan_amount, loan_start_date, monthly_payment)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """;
     /** {@code %s} is the SET list built by {@link #updateColumns} from fixed {@link AccountColumn} names. */
     private static final String UPDATE_COLUMNS = "UPDATE account SET %s WHERE id = ? AND user_id = ?";
@@ -71,7 +72,10 @@ public class AccountJdbcRepository implements AccountRepository {
                 account.getPaymentDueDay(),
                 account.getClosingDay(),
                 account.isArchived(),
-                Timestamp.from(account.getCreatedAt())
+                Timestamp.from(account.getCreatedAt()),
+                account.getLoanAmount(),
+                account.getLoanStartDate(),
+                account.getMonthlyPayment()
         );
     }
 
@@ -116,6 +120,9 @@ public class AccountJdbcRepository implements AccountRepository {
             .paymentDueDay(rs.getObject("payment_due_day", Integer.class))
             .closingDay(rs.getObject("closing_day", Integer.class))
             .archived(rs.getBoolean("archived"))
+            .loanAmount(rs.getObject("loan_amount", BigDecimal.class))
+            .loanStartDate(rs.getObject("loan_start_date", LocalDate.class))
+            .monthlyPayment(rs.getObject("monthly_payment", BigDecimal.class))
             .createdAt(rs.getTimestamp("created_at").toInstant())
             .build();
 }

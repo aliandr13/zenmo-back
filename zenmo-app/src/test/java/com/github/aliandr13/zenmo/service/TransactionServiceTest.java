@@ -83,6 +83,7 @@ class TransactionServiceTest {
                 TransactionStatus.PENDING,
                 Instant.now(),
                 null,
+                null,
                 null
         );
         given(transactionRepository.findByUserIdAndAccountIdOrderByTransactionDateDescCreatedAtDesc(
@@ -182,6 +183,7 @@ class TransactionServiceTest {
                 TransactionStatus.PENDING,
                 Instant.now(),
                 null,
+                null,
                 null
         );
         given(transactionRepository.findByIdAndUserId(txnId, userId)).willReturn(Optional.of(txn));
@@ -280,6 +282,29 @@ class TransactionServiceTest {
         transactionService.create(request(accountId, "-5.00", "usd", TransactionStatus.POSTED));
 
         verify(accountRepository).adjustBalance(accountId, userId, new BigDecimal("-5.00"));
+    }
+
+    @Test
+    void createAndUpdateRejectALoanAccount() {
+        UUID userId = UUID.randomUUID();
+        UUID accountId = UUID.randomUUID();
+        UUID txnId = UUID.randomUUID();
+        givenUser(userId);
+        givenAccount(accountId, userId, AccountType.LOAN, "USD");
+        given(transactionRepository.findByIdAndUserIdForUpdate(txnId, userId)).willReturn(
+                Optional.of(txn(txnId, userId, UUID.randomUUID(), "-5.00", TransactionStatus.POSTED)));
+
+        assertThatThrownBy(() -> transactionService.create(
+                request(accountId, "-5.00", "USD", TransactionStatus.POSTED)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Money moves on a loan only through its loan payments");
+        assertThatThrownBy(() -> transactionService.update(txnId,
+                request(accountId, "-5.00", "USD", TransactionStatus.POSTED)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Money moves on a loan only through its loan payments");
+        verify(transactionRepository, never()).save(any());
+        verify(transactionRepository, never()).update(any());
+        verify(accountRepository, never()).adjustBalance(any(), any(), any());
     }
 
     @Test
@@ -565,6 +590,29 @@ class TransactionServiceTest {
     }
 
     @Test
+    void updateAndDeleteRejectLoanPaymentPartWithConflict() {
+        UUID userId = UUID.randomUUID();
+        UUID accountId = UUID.randomUUID();
+        UUID txnId = UUID.randomUUID();
+        givenUser(userId);
+        Transaction part = txn(txnId, userId, accountId, "-50.00", TransactionStatus.POSTED);
+        part.setLoanPaymentId(UUID.randomUUID());
+        given(transactionRepository.findByIdAndUserIdForUpdate(txnId, userId)).willReturn(Optional.of(part));
+
+        assertThatThrownBy(() -> transactionService.update(
+                txnId, request(accountId, "-80.00", "USD", TransactionStatus.POSTED)))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("part of a loan payment");
+        assertThatThrownBy(() -> transactionService.delete(txnId))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("part of a loan payment");
+
+        verify(transactionRepository, never()).update(any());
+        verify(transactionRepository, never()).deleteByIdAndUserId(any(), any());
+        verify(accountRepository, never()).adjustBalance(any(), any(), any());
+    }
+
+    @Test
     void deleteRejectsTransferLegWithConflict() {
         UUID userId = UUID.randomUUID();
         UUID txnId = UUID.randomUUID();
@@ -823,6 +871,7 @@ class TransactionServiceTest {
                 null,
                 status,
                 Instant.now(),
+                null,
                 null,
                 null
         );

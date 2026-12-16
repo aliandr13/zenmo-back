@@ -1,11 +1,14 @@
 package com.github.aliandr13.zenmo.account.dto;
 
 import com.github.aliandr13.zenmo.account.AccountType;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 
 /**
  * Request DTO for a partial account update ({@code PATCH}). Every field is optional: a missing or {@code null} field
@@ -19,6 +22,18 @@ public record AccountPatchRequest(
         BigDecimal creditLimit,
         BigDecimal currentBalance,
         @Min(1) @Max(31) Integer paymentDueDay,
-        @Min(1) @Max(31) Integer closingDay
+        @Min(1) @Max(31) Integer closingDay,
+        @Positive @Digits(integer = 17, fraction = 2, message = AccountRequest.MONEY_MESSAGE) BigDecimal loanAmount,
+        LocalDate loanStartDate,
+        @Positive @Digits(integer = 17, fraction = 2, message = AccountRequest.MONEY_MESSAGE)
+        BigDecimal monthlyPayment
 ) {
+
+    /**
+     * A patch without loan fields.
+     */
+    public AccountPatchRequest(String name, AccountType type, String currency, BigDecimal creditLimit,
+                               BigDecimal currentBalance, Integer paymentDueDay, Integer closingDay) {
+        this(name, type, currency, creditLimit, currentBalance, paymentDueDay, closingDay, null, null, null);
+    }
 }

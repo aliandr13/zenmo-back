@@ -1,6 +1,7 @@
 package com.github.aliandr13.zenmo.transfer;
 
 import com.github.aliandr13.zenmo.account.Account;
+import com.github.aliandr13.zenmo.account.AccountType;
 import com.github.aliandr13.zenmo.common.ConflictException;
 import com.github.aliandr13.zenmo.common.NotFoundException;
 import com.github.aliandr13.zenmo.repository.AccountRepository;
@@ -105,6 +106,7 @@ public class TransferService {
         if (legs.isEmpty()) {
             throw rejected("update", id, new NotFoundException("Transfer not found"));
         }
+        rejectLoanPayment("update", id, legs);
         if (legs.size() != 2) {
             throw rejected("update", id, new ConflictException(
                     "This transfer is incomplete because one of its accounts was deleted; delete it instead"));
@@ -140,6 +142,7 @@ public class TransferService {
             log.info("Transfer delete no-op (not found for user): id={}", id);
             return;
         }
+        rejectLoanPayment("delete", id, legs);
         transactionRepository.deleteByTransferIdAndUserId(id, user.userId());
         BalanceChanges changes = new BalanceChanges();
         legs.forEach(changes::reverse);
@@ -148,8 +151,8 @@ public class TransferService {
     }
 
     /**
-     * Checks the accounts (different, both the user's, not archived unless already used by this transfer, same
-     * currency) and the post date rules. Returns the currency of the transfer.
+     * Checks the accounts (different, both the user's, not loans, not archived unless already used by this transfer,
+     * same currency) and the post date rules. Returns the currency of the transfer.
      */
     private String validate(String operation, UUID transferId, TransferRequest request, CurrentUser user,
             Set<UUID> currentAccountIds) {
@@ -162,6 +165,11 @@ public class TransferService {
         Account to = accountRepository.findByIdAndUserId(request.toAccountId(), user.userId())
                 .orElseThrow(() -> rejected(operation, transferId,
                         new NotFoundException("Destination account not found")));
+        if (from.getType() == AccountType.LOAN || to.getType() == AccountType.LOAN) {
+            // A loan's balance must follow its loan payments (principal paid, remaining amount).
+            throw rejected(operation, transferId, new IllegalArgumentException(
+                    "Money moves on a loan only through its loan payments"));
+        }
         if (from.isArchived() && !currentAccountIds.contains(from.getId())) {
             throw rejected(operation, transferId,
                     new IllegalArgumentException("Cannot transfer from an archived account"));
@@ -184,6 +192,16 @@ public class TransferService {
                     new IllegalArgumentException("Posted date cannot be before the transaction date"));
         }
         return from.getCurrency();
+    }
+
+    /**
+     * A transfer that pays a loan is changed only together with its loan payment.
+     */
+    private static void rejectLoanPayment(String operation, UUID transferId, List<Transaction> legs) {
+        if (legs.stream().anyMatch(t -> t.getLoanPaymentId() != null)) {
+            throw rejected(operation, transferId, new ConflictException(
+                    "This transfer is part of a loan payment; edit or delete the loan payment instead"));
+        }
     }
 
     private static <E extends RuntimeException> E rejected(String operation, UUID transferId, E ex) {

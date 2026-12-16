@@ -8,6 +8,8 @@ import com.github.aliandr13.zenmo.account.dto.AccountRequest;
 import com.github.aliandr13.zenmo.account.dto.AccountResponse;
 import com.github.aliandr13.zenmo.common.ConflictException;
 import com.github.aliandr13.zenmo.common.NotFoundException;
+import com.github.aliandr13.zenmo.loan.LoanPaymentRepository;
+import com.github.aliandr13.zenmo.loan.LoanTotals;
 import com.github.aliandr13.zenmo.repository.AccountRepository;
 import com.github.aliandr13.zenmo.security.AuthFacade;
 import com.github.aliandr13.zenmo.security.CurrentUser;
@@ -60,13 +62,17 @@ class AccountServiceTest {
     private StatementRepository statementRepository;
 
     @Mock
+    private LoanPaymentRepository loanPaymentRepository;
+
+    @Mock
     private AuthFacade authFacade;
 
     private AccountService accountService;
 
     @BeforeEach
     void setUp() {
-        accountService = new AccountService(accountRepository, transactionRepository, statementRepository, authFacade,
+        accountService = new AccountService(accountRepository, transactionRepository, statementRepository,
+                loanPaymentRepository, authFacade,
                 Clock.fixed(Instant.parse("2026-12-07T12:00:00Z"), ZoneOffset.UTC));
     }
 
@@ -670,5 +676,275 @@ class AccountServiceTest {
 
         assertThat(response.lastStatement()).isNull();
         assertThat(response.statementMissing()).isTrue();
+    }
+
+    private static final LocalDate LOAN_START = LocalDate.of(2024, 3, 16);
+
+    private static AccountRequest loanRequest(String amount, LocalDate start) {
+        return new AccountRequest("Car", AccountType.LOAN, "USD", new BigDecimal("1.00"), new BigDecimal("99.00"),
+                16, 5, amount == null ? null : new BigDecimal(amount), start, new BigDecimal("545.86"));
+    }
+
+    private Account loan(UUID accountId, UUID userId) {
+        return checking(accountId, userId).toBuilder()
+                .type(AccountType.LOAN)
+                .currentBalance(new BigDecimal("-3929.93"))
+                .paymentDueDay(16)
+                .loanAmount(new BigDecimal("32159.30"))
+                .loanStartDate(LOAN_START)
+                .build();
+    }
+
+    private static AccountPatchRequest loanPatch(String balance, String loanAmount, String monthlyPayment) {
+        return new AccountPatchRequest(null, null, null, null, balance == null ? null : new BigDecimal(balance), null,
+                null, loanAmount == null ? null : new BigDecimal(loanAmount), null,
+                monthlyPayment == null ? null : new BigDecimal(monthlyPayment));
+    }
+
+    @Test
+    void createLoanStartsAtMinusLoanAmountAndKeepsOnlyLoanFields() {
+        given(authFacade.currentUser()).willReturn(new CurrentUser(UUID.randomUUID(), "user@example.com"));
+
+        AccountResponse response = accountService.create(loanRequest("32159.30", LOAN_START));
+
+        assertThat(response.currentBalance()).isEqualByComparingTo("-32159.30");
+        assertThat(response.loanAmount()).isEqualByComparingTo("32159.30");
+        assertThat(response.loanStartDate()).isEqualTo(LOAN_START);
+        assertThat(response.monthlyPayment()).isEqualByComparingTo("545.86");
+        assertThat(response.paymentDueDay()).isEqualTo(16);
+        assertThat(response.closingDay()).isNull();
+        assertThat(response.creditLimit()).isNull();
+        assertThat(response.loanPrincipalPaid()).isEqualByComparingTo("0");
+        assertThat(response.loanInterestPaid()).isEqualByComparingTo("0");
+        ArgumentCaptor<Account> saved = ArgumentCaptor.forClass(Account.class);
+        verify(accountRepository).save(saved.capture());
+        assertThat(saved.getValue().getCurrentBalance()).isEqualByComparingTo("-32159.30");
+        assertThat(saved.getValue().getLoanStartDate()).isEqualTo(LOAN_START);
+    }
+
+    @Test
+    void createLoanWithoutDueDayOrMonthlyPayment() {
+        given(authFacade.currentUser()).willReturn(new CurrentUser(UUID.randomUUID(), "user@example.com"));
+
+        AccountResponse response = accountService.create(new AccountRequest("Car", AccountType.LOAN, "USD", null,
+                null, null, null, new BigDecimal("100.00"), LOAN_START, null));
+
+        assertThat(response.paymentDueDay()).isNull();
+        assertThat(response.monthlyPayment()).isNull();
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {"NULL, 2024-03-16", "100.00, NULL"}, nullValues = "NULL")
+    void createLoanRequiresAmountAndStartDate(String amount, LocalDate start) {
+        given(authFacade.currentUser()).willReturn(new CurrentUser(UUID.randomUUID(), "user@example.com"));
+
+        assertThatThrownBy(() -> accountService.create(loanRequest(amount, start)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("LOAN accounts require loanAmount and loanStartDate");
+        verify(accountRepository, never()).save(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 32})
+    void createLoanRejectsDueDayOutOfRange(int day) {
+        given(authFacade.currentUser()).willReturn(new CurrentUser(UUID.randomUUID(), "user@example.com"));
+
+        assertThatThrownBy(() -> accountService.create(new AccountRequest("Car", AccountType.LOAN, "USD", null, null,
+                day, null, new BigDecimal("100.00"), LOAN_START, null)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("paymentDueDay must be between 1 and 31");
+    }
+
+    @Test
+    void createOtherTypeDropsLoanFields() {
+        given(authFacade.currentUser()).willReturn(new CurrentUser(UUID.randomUUID(), "user@example.com"));
+
+        AccountResponse response = accountService.create(new AccountRequest("Main", AccountType.CHECKING, "USD", null,
+                new BigDecimal("5.00"), null, null, new BigDecimal("100.00"), LOAN_START, new BigDecimal("1.00")));
+
+        assertThat(response.currentBalance()).isEqualByComparingTo("5.00");
+        assertThat(response.loanAmount()).isNull();
+        assertThat(response.loanStartDate()).isNull();
+        assertThat(response.monthlyPayment()).isNull();
+        assertThat(response.loanPrincipalPaid()).isNull();
+        assertThat(response.loanInterestPaid()).isNull();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"CHECKING, LOAN", "LOAN, CREDIT"})
+    void updateCannotChangeTypeToOrFromLoan(AccountType from, AccountType to) {
+        UUID accountId = UUID.randomUUID();
+        Account existing = from == AccountType.LOAN
+                ? loan(accountId, UUID.randomUUID()) : checking(accountId, UUID.randomUUID());
+        givenExisting(existing);
+
+        assertThatThrownBy(() -> accountService.update(accountId,
+                new AccountPatchRequest(null, to, null, null, null, 10, 5)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("An account cannot be changed to or from a loan; create a new account instead");
+        verify(accountRepository, never()).updateColumns(any(), any(), any());
+    }
+
+    @Test
+    void updateLoanIgnoresACreditLimit() {
+        UUID accountId = UUID.randomUUID();
+        UUID userId = givenExisting(loan(accountId, UUID.randomUUID()));
+        given(transactionRepository.sumPendingByUserIdAndAccountId(userId, accountId)).willReturn(BigDecimal.ZERO);
+        given(loanPaymentRepository.postedTotals(userId, accountId)).willReturn(LoanTotals.NONE);
+
+        AccountResponse response = accountService.update(accountId,
+                new AccountPatchRequest(null, null, null, new BigDecimal("5000.00"), null, null, null));
+
+        assertThat(response.creditLimit()).isNull();
+        verify(accountRepository, never()).updateColumns(any(), any(), any());
+    }
+
+    @Test
+    void updateLoanAmountMovesBalanceByTheDifference() {
+        UUID accountId = UUID.randomUUID();
+        UUID userId = givenExisting(loan(accountId, UUID.randomUUID()));
+        given(loanPaymentRepository.sumPrincipal(userId, accountId, null)).willReturn(new BigDecimal("28229.37"));
+        given(accountRepository.updateColumns(eq(accountId), eq(userId), any())).willReturn(1);
+        given(loanPaymentRepository.postedTotals(userId, accountId))
+                .willReturn(new LoanTotals(new BigDecimal("28229.37"), new BigDecimal("2746.42")));
+
+        AccountResponse response = accountService.update(accountId, loanPatch(null, "32000.00", "600.00"));
+
+        assertThat(capturedChanges(accountId, userId)).containsOnly(
+                entry(AccountColumn.CURRENT_BALANCE, new BigDecimal("-3770.63")),
+                entry(AccountColumn.LOAN_AMOUNT, new BigDecimal("32000.00")),
+                entry(AccountColumn.MONTHLY_PAYMENT, new BigDecimal("600.00")));
+        assertThat(response.currentBalance()).isEqualByComparingTo("-3770.63");
+        assertThat(response.loanPrincipalPaid()).isEqualByComparingTo("28229.37");
+        assertThat(response.loanInterestPaid()).isEqualByComparingTo("2746.42");
+    }
+
+    @Test
+    void updateLoanAmountKeepsAGivenBalance() {
+        UUID accountId = UUID.randomUUID();
+        UUID userId = givenExisting(loan(accountId, UUID.randomUUID()));
+        given(accountRepository.updateColumns(eq(accountId), eq(userId), any())).willReturn(1);
+        given(loanPaymentRepository.postedTotals(userId, accountId)).willReturn(LoanTotals.NONE);
+
+        accountService.update(accountId, loanPatch("-100.00", "40000.00", null));
+
+        assertThat(capturedChanges(accountId, userId)).containsOnly(
+                entry(AccountColumn.CURRENT_BALANCE, new BigDecimal("-100.00")),
+                entry(AccountColumn.LOAN_AMOUNT, new BigDecimal("40000.00")));
+    }
+
+    @Test
+    void updateLoanAmountCannotGoBelowThePrincipalPaid() {
+        UUID accountId = UUID.randomUUID();
+        UUID userId = givenExisting(loan(accountId, UUID.randomUUID()));
+        given(loanPaymentRepository.sumPrincipal(userId, accountId, null)).willReturn(new BigDecimal("28229.37"));
+
+        assertThatThrownBy(() -> accountService.update(accountId, loanPatch(null, "28229.36", null)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Loan amount cannot be less than the principal already paid (28229.37)");
+        verify(accountRepository, never()).updateColumns(any(), any(), any());
+    }
+
+    @Test
+    void updateLoanAmountDownToThePrincipalPaid() {
+        UUID accountId = UUID.randomUUID();
+        UUID userId = givenExisting(loan(accountId, UUID.randomUUID()));
+        given(loanPaymentRepository.sumPrincipal(userId, accountId, null)).willReturn(new BigDecimal("28229.37"));
+        given(accountRepository.updateColumns(eq(accountId), eq(userId), any())).willReturn(1);
+        given(loanPaymentRepository.postedTotals(userId, accountId)).willReturn(LoanTotals.NONE);
+
+        AccountResponse response = accountService.update(accountId, loanPatch(null, "28229.37", null));
+
+        assertThat(response.loanAmount()).isEqualByComparingTo("28229.37");
+        assertThat(response.currentBalance()).isEqualByComparingTo("0.00");
+    }
+
+    private static AccountPatchRequest startPatch(LocalDate start) {
+        return new AccountPatchRequest(null, null, null, null, null, null, null, null, start, null);
+    }
+
+    @Test
+    void updateLoanStartDateCannotMovePastTheFirstPayment() {
+        UUID accountId = UUID.randomUUID();
+        UUID userId = givenExisting(loan(accountId, UUID.randomUUID()));
+        given(loanPaymentRepository.findFirstPaymentDate(userId, accountId))
+                .willReturn(Optional.of(LocalDate.of(2024, 4, 1)));
+
+        assertThatThrownBy(() -> accountService.update(accountId, startPatch(LocalDate.of(2024, 4, 2))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Loan start date cannot be after the first payment (2024-04-01)");
+        verify(accountRepository, never()).updateColumns(any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"2024-04-01", "2024-03-20"})
+    void updateLoanStartDateUpToTheFirstPayment(String start) {
+        UUID accountId = UUID.randomUUID();
+        UUID userId = givenExisting(loan(accountId, UUID.randomUUID()));
+        given(loanPaymentRepository.findFirstPaymentDate(userId, accountId))
+                .willReturn(Optional.of(LocalDate.of(2024, 4, 1)));
+        given(accountRepository.updateColumns(eq(accountId), eq(userId), any())).willReturn(1);
+        given(loanPaymentRepository.postedTotals(userId, accountId)).willReturn(LoanTotals.NONE);
+
+        accountService.update(accountId, startPatch(LocalDate.parse(start)));
+
+        assertThat(capturedChanges(accountId, userId)).containsOnly(
+                entry(AccountColumn.LOAN_START_DATE, LocalDate.parse(start)));
+    }
+
+    @Test
+    void updateLoanStartDateOfALoanWithoutPayments() {
+        UUID accountId = UUID.randomUUID();
+        UUID userId = givenExisting(loan(accountId, UUID.randomUUID()));
+        given(loanPaymentRepository.findFirstPaymentDate(userId, accountId)).willReturn(Optional.empty());
+        given(accountRepository.updateColumns(eq(accountId), eq(userId), any())).willReturn(1);
+        given(loanPaymentRepository.postedTotals(userId, accountId)).willReturn(LoanTotals.NONE);
+
+        AccountResponse response = accountService.update(accountId, startPatch(LocalDate.of(2025, 1, 1)));
+
+        assertThat(response.loanStartDate()).isEqualTo(LocalDate.of(2025, 1, 1));
+    }
+
+    @Test
+    void updateLoanStartDateEarlierDoesNotReadPayments() {
+        UUID accountId = UUID.randomUUID();
+        UUID userId = givenExisting(loan(accountId, UUID.randomUUID()));
+        given(accountRepository.updateColumns(eq(accountId), eq(userId), any())).willReturn(1);
+        given(loanPaymentRepository.postedTotals(userId, accountId)).willReturn(LoanTotals.NONE);
+
+        accountService.update(accountId, startPatch(LOAN_START.minusDays(1)));
+
+        verify(loanPaymentRepository, never()).findFirstPaymentDate(any(), any());
+    }
+
+    @Test
+    void listAddsLoanTotalsToLoansOnly() {
+        UUID userId = UUID.randomUUID();
+        given(authFacade.currentUser()).willReturn(new CurrentUser(userId, "user@example.com"));
+        Account car = loan(UUID.randomUUID(), userId);
+        Account newLoan = loan(UUID.randomUUID(), userId);
+        Account cash = account(userId, "Cash");
+        given(accountRepository.findByUserIdOrderByCreatedDesc(userId)).willReturn(List.of(car, newLoan, cash));
+        given(loanPaymentRepository.postedTotalsByAccount(userId)).willReturn(Map.of(
+                car.getId(), new LoanTotals(new BigDecimal("450.71"), new BigDecimal("95.15")),
+                cash.getId(), new LoanTotals(BigDecimal.ONE, BigDecimal.ONE)));
+
+        List<AccountResponse> result = accountService.list();
+
+        assertThat(result.get(0).loanPrincipalPaid()).isEqualByComparingTo("450.71");
+        assertThat(result.get(0).loanInterestPaid()).isEqualByComparingTo("95.15");
+        assertThat(result.get(1).loanPrincipalPaid()).isEqualByComparingTo("0");
+        assertThat(result.get(2).loanPrincipalPaid()).isNull();
+    }
+
+    @Test
+    void getOfANonLoanDoesNotReadLoanTotals() {
+        UUID userId = UUID.randomUUID();
+        given(authFacade.currentUser()).willReturn(new CurrentUser(userId, "user@example.com"));
+        Account cash = account(userId, "Cash");
+        given(accountRepository.findByIdAndUserId(cash.getId(), userId)).willReturn(Optional.of(cash));
+
+        assertThat(accountService.get(cash.getId()).loanPrincipalPaid()).isNull();
+        verifyNoInteractions(loanPaymentRepository);
     }
 }
