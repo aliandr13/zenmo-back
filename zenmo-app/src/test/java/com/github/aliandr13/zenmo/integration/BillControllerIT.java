@@ -79,8 +79,9 @@ class BillControllerIT {
         assertThat(updated.accountId()).isNull();
         assertThat(updated.createdAt()).isEqualTo(phone.createdAt());
         assertThat(updated.nextDueDate()).isIn(nextDueDates(10, before));
-        assertThat(list()).filteredOn(b -> b.id().equals(phone.id())).singleElement()
-                .isEqualTo(updated);
+        before = LocalDate.now();
+        BillResponse listed = list().stream().filter(b -> b.id().equals(phone.id())).findFirst().orElseThrow();
+        assertSameBill(listed, updated, before);
 
         assertThat(delete(rent.id())).isEqualTo(HttpStatus.NO_CONTENT);
         assertThat(delete(rent.id())).isEqualTo(HttpStatus.NO_CONTENT); // idempotent
@@ -170,7 +171,10 @@ class BillControllerIT {
         create(new BillRequest("Phone", 5, BigDecimal.TEN, "USD", null));
 
         token = mine;
-        assertThat(list()).singleElement().isEqualTo(phone); // amount stored and returned as 10.00
+        LocalDate before = LocalDate.now();
+        List<BillResponse> bills = list();
+        assertThat(bills).hasSize(1);
+        assertSameBill(bills.getFirst(), phone, before); // amount stored and returned as 10.00
     }
 
     @Test
@@ -193,6 +197,16 @@ class BillControllerIT {
         BillResponse after = list().getFirst();
         assertThat(after.id()).isEqualTo(phone.id());
         assertThat(after.accountId()).isNull();
+    }
+
+    /**
+     * Asserts that {@code actual} equals {@code expected} except for {@code nextDueDate}, which each request computes
+     * on its own (they may fall on both sides of midnight); that one is checked against the request sent on
+     * {@code before}.
+     */
+    private static void assertSameBill(BillResponse actual, BillResponse expected, LocalDate before) {
+        assertThat(actual).usingRecursiveComparison().ignoringFields("nextDueDate").isEqualTo(expected);
+        assertThat(actual.nextDueDate()).isIn(nextDueDates(actual.dueDay(), before));
     }
 
     /**
