@@ -56,6 +56,7 @@ class BillControllerIT {
     void createListUpdateDelete() {
         AccountResponse checking = createAccount("Checking", AccountType.CHECKING, "USD");
 
+        LocalDate before = LocalDate.now();
         BillResponse phone = create(new BillRequest("  Phone ", 31, new BigDecimal("45.50"), "usd", checking.id()));
         assertThat(phone.id()).isNotNull();
         assertThat(phone.name()).isEqualTo("Phone");
@@ -63,12 +64,13 @@ class BillControllerIT {
         assertThat(phone.expectedAmount()).isEqualByComparingTo("45.50");
         assertThat(phone.currency()).isEqualTo("USD");
         assertThat(phone.accountId()).isEqualTo(checking.id());
-        assertThat(phone.nextDueDate()).isEqualTo(BillCycle.nextDueDate(31, LocalDate.now()));
+        assertThat(phone.nextDueDate()).isIn(nextDueDates(31, before));
         assertThat(phone.createdAt()).isNotNull();
         BillResponse rent = create(new BillRequest("rent", 1, new BigDecimal("1500"), "USD", null));
 
         assertThat(list()).extracting(BillResponse::name).containsExactly("Phone", "rent");
 
+        before = LocalDate.now();
         BillResponse updated = update(phone.id(),
                 new BillRequest("Mobile", 10, new BigDecimal("50.00"), "USD", null));
         assertThat(updated.id()).isEqualTo(phone.id());
@@ -76,7 +78,7 @@ class BillControllerIT {
         assertThat(updated.dueDay()).isEqualTo(10);
         assertThat(updated.accountId()).isNull();
         assertThat(updated.createdAt()).isEqualTo(phone.createdAt());
-        assertThat(updated.nextDueDate()).isEqualTo(BillCycle.nextDueDate(10, LocalDate.now()));
+        assertThat(updated.nextDueDate()).isIn(nextDueDates(10, before));
         assertThat(list()).filteredOn(b -> b.id().equals(phone.id())).singleElement()
                 .isEqualTo(updated);
 
@@ -90,7 +92,8 @@ class BillControllerIT {
         LocalDate today = LocalDate.now();
         BillResponse bill = create(new BillRequest("Today", today.getDayOfMonth(), BigDecimal.TEN, "USD", null));
 
-        assertThat(bill.nextDueDate()).isEqualTo(today);
+        // Past midnight during the request, the server's today is a day later and the bill is due next month.
+        assertThat(bill.nextDueDate()).isIn(today, BillCycle.nextDueDate(today.getDayOfMonth(), LocalDate.now()));
     }
 
     @Test
@@ -190,6 +193,14 @@ class BillControllerIT {
         BillResponse after = list().getFirst();
         assertThat(after.id()).isEqualTo(phone.id());
         assertThat(after.accountId()).isNull();
+    }
+
+    /**
+     * The next due dates the server may have computed for a request sent on {@code before}: as of that day, or as of
+     * today when the request crossed midnight.
+     */
+    private static List<LocalDate> nextDueDates(int dueDay, LocalDate before) {
+        return List.of(BillCycle.nextDueDate(dueDay, before), BillCycle.nextDueDate(dueDay, LocalDate.now()));
     }
 
     private BillResponse create(BillRequest request) {

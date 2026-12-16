@@ -19,7 +19,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -79,9 +78,6 @@ public class BillService {
             billRepository.save(bill);
         } catch (DuplicateKeyException e) {
             throw rejected("create", null, new ConflictException(DUPLICATE_NAME, e));
-        } catch (DataIntegrityViolationException e) {
-            // The paying account was deleted after it was checked (FK violation).
-            throw rejected("create", null, new IllegalArgumentException(ACCOUNT_NOT_FOUND, e));
         }
         log.info("Bill created: id={}", bill.getId());
         return BillResponse.from(bill, LocalDate.now(clock));
@@ -104,8 +100,6 @@ public class BillService {
             updated = billRepository.update(bill);
         } catch (DuplicateKeyException e) {
             throw rejected("update", id, new ConflictException(DUPLICATE_NAME, e));
-        } catch (DataIntegrityViolationException e) {
-            throw rejected("update", id, new IllegalArgumentException(ACCOUNT_NOT_FOUND, e));
         }
         if (updated == 0) {
             // Deleted between the read and the update (DELETE does not wait for this transaction).
@@ -142,8 +136,9 @@ public class BillService {
     /**
      * Ensures the paying account (if any) is the user's, not a loan, not archived (unless the bill already uses it),
      * and in the bill's currency. A missing account and one of another user get the same message so account ids of
-     * other users are not disclosed. The account row is locked, so a concurrent change of its currency (which
-     * {@code AccountService} rejects while bills in another currency use the account) waits for this transaction.
+     * other users are not disclosed. The account row is locked until the bill is saved, so a concurrent change of the
+     * account (currency, archive) or its delete waits: the checks still hold when the bill is written, and the FK can't
+     * fail.
      *
      * @param currentAccountId the account the bill uses now ({@code null} on create)
      */

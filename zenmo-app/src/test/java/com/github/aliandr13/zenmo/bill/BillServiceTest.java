@@ -23,7 +23,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -148,16 +147,6 @@ class BillServiceTest {
         assertThatThrownBy(() -> service.create(request("Phone", 5, "USD", null)))
                 .isInstanceOf(ConflictException.class)
                 .hasMessage("Bill with this name already exists");
-    }
-
-    @Test
-    void createWhenAccountDeletedMeanwhileIsBadRequest() {
-        givenAccount(AccountType.CHECKING, "USD");
-        willThrow(new DataIntegrityViolationException("fk")).given(billRepository).save(any());
-
-        assertThatThrownBy(() -> service.create(request("Phone", 5, "USD", accountId)))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Account not found");
     }
 
     @Test
@@ -294,18 +283,6 @@ class BillServiceTest {
         assertThatThrownBy(() -> service.update(id, request("Rent", 5, "USD", null)))
                 .isInstanceOf(ConflictException.class)
                 .hasMessage("Bill with this name already exists");
-    }
-
-    @Test
-    void updateWhenAccountDeletedMeanwhileIsBadRequest() {
-        UUID id = UUID.randomUUID();
-        given(billRepository.findByIdAndUserId(id, userId)).willReturn(Optional.of(stored(id, "Phone", 5)));
-        givenAccount(AccountType.SAVINGS, "USD");
-        willThrow(new DataIntegrityViolationException("fk")).given(billRepository).update(any());
-
-        assertThatThrownBy(() -> service.update(id, request("Phone", 5, "USD", accountId)))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Account not found");
     }
 
     @Test
