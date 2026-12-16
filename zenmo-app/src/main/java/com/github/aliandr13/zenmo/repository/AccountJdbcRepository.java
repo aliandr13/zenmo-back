@@ -28,6 +28,8 @@ public class AccountJdbcRepository implements AccountRepository {
     private static final String GET_BY_ID_AND_USER = "SELECT * FROM account WHERE id = ? AND user_id = ?";
     private static final String GET_BY_ID_AND_USER_FOR_UPDATE =
             "SELECT * FROM account WHERE id = ? AND user_id = ? FOR UPDATE";
+    private static final String GET_BY_ID_AND_USER_FOR_SHARE =
+            "SELECT * FROM account WHERE id = ? AND user_id = ? FOR SHARE";
     private static final String DELETE_BY_ID_AND_USER_ID = "DELETE FROM account WHERE id = ? AND user_id = ?";
     private static final String INSERT =
             """
@@ -57,6 +59,11 @@ public class AccountJdbcRepository implements AccountRepository {
     public Optional<Account> findByIdAndUserIdForUpdate(UUID id, UUID userId) {
         List<Account> list = jdbcTemplate.query(GET_BY_ID_AND_USER_FOR_UPDATE, ROW_MAPPER, id, userId);
         return list.isEmpty() ? Optional.empty() : Optional.of(list.getFirst());
+    }
+
+    @Override
+    public Optional<Account> findByIdAndUserIdForShare(UUID id, UUID userId) {
+        return jdbcTemplate.query(GET_BY_ID_AND_USER_FOR_SHARE, ROW_MAPPER, id, userId).stream().findFirst();
     }
 
     @Override

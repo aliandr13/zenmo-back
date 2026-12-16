@@ -80,7 +80,7 @@ class BillServiceTest {
     }
 
     private void givenAccount(AccountType type, String currency, boolean archived) {
-        given(accountRepository.findByIdAndUserIdForUpdate(accountId, userId)).willReturn(Optional.of(Account.builder()
+        given(accountRepository.findByIdAndUserIdForShare(accountId, userId)).willReturn(Optional.of(Account.builder()
                 .id(accountId)
                 .userId(userId)
                 .name("Checking")
@@ -151,7 +151,7 @@ class BillServiceTest {
 
     @Test
     void createWithAccountOfAnotherUserIsRejected() {
-        given(accountRepository.findByIdAndUserIdForUpdate(accountId, userId)).willReturn(Optional.empty());
+        given(accountRepository.findByIdAndUserIdForShare(accountId, userId)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.create(request("Phone", 5, "USD", accountId)))
                 .isInstanceOf(IllegalArgumentException.class)

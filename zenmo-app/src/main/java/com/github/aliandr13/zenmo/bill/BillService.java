@@ -136,9 +136,9 @@ public class BillService {
     /**
      * Ensures the paying account (if any) is the user's, not a loan, not archived (unless the bill already uses it),
      * and in the bill's currency. A missing account and one of another user get the same message so account ids of
-     * other users are not disclosed. The account row is locked until the bill is saved, so a concurrent change of the
-     * account (currency, archive) or its delete waits: the checks still hold when the bill is written, and the FK can't
-     * fail.
+     * other users are not disclosed. The account row is share-locked until the bill is saved, so a concurrent change of
+     * the account (currency, archive) or its delete waits: the checks still hold when the bill is written, and the FK
+     * can't fail. A share lock, not {@code FOR UPDATE}: transactions that reference the account aren't blocked.
      *
      * @param currentAccountId the account the bill uses now ({@code null} on create)
      */
@@ -146,7 +146,7 @@ public class BillService {
         if (bill.getAccountId() == null) {
             return;
         }
-        Account account = accountRepository.findByIdAndUserIdForUpdate(bill.getAccountId(), user.userId())
+        Account account = accountRepository.findByIdAndUserIdForShare(bill.getAccountId(), user.userId())
                 .orElseThrow(() -> rejected(operation, id, new IllegalArgumentException(ACCOUNT_NOT_FOUND)));
         if (account.getType() == AccountType.LOAN) {
             throw rejected(operation, id, new IllegalArgumentException("A loan cannot pay a bill"));
