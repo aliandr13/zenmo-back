@@ -218,7 +218,9 @@ public class AccountService {
                 request.paymentDueDay() != null ? request.paymentDueDay() : existing.getPaymentDueDay(),
                 request.closingDay() != null ? request.closingDay() : existing.getClosingDay());
         boolean leavesCredit = existing.getType() == AccountType.CREDIT && type != AccountType.CREDIT;
-        BigDecimal creditLimit = request.creditLimit() != null ? request.creditLimit()
+        // A loan has no credit limit (create drops it too).
+        BigDecimal creditLimit = type == AccountType.LOAN ? null
+                : request.creditLimit() != null ? request.creditLimit()
                 : leavesCredit ? null : existing.getCreditLimit();
         String name = existing.getName();
         if (request.name() != null) {

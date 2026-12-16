@@ -786,6 +786,20 @@ class AccountServiceTest {
     }
 
     @Test
+    void updateLoanIgnoresACreditLimit() {
+        UUID accountId = UUID.randomUUID();
+        UUID userId = givenExisting(loan(accountId, UUID.randomUUID()));
+        given(transactionRepository.sumPendingByUserIdAndAccountId(userId, accountId)).willReturn(BigDecimal.ZERO);
+        given(loanPaymentRepository.postedTotals(userId, accountId)).willReturn(LoanTotals.NONE);
+
+        AccountResponse response = accountService.update(accountId,
+                new AccountPatchRequest(null, null, null, new BigDecimal("5000.00"), null, null, null));
+
+        assertThat(response.creditLimit()).isNull();
+        verify(accountRepository, never()).updateColumns(any(), any(), any());
+    }
+
+    @Test
     void updateLoanAmountMovesBalanceByTheDifference() {
         UUID accountId = UUID.randomUUID();
         UUID userId = givenExisting(loan(accountId, UUID.randomUUID()));
