@@ -285,6 +285,29 @@ class TransactionServiceTest {
     }
 
     @Test
+    void createAndUpdateRejectALoanAccount() {
+        UUID userId = UUID.randomUUID();
+        UUID accountId = UUID.randomUUID();
+        UUID txnId = UUID.randomUUID();
+        givenUser(userId);
+        givenAccount(accountId, userId, AccountType.LOAN, "USD");
+        given(transactionRepository.findByIdAndUserIdForUpdate(txnId, userId)).willReturn(
+                Optional.of(txn(txnId, userId, UUID.randomUUID(), "-5.00", TransactionStatus.POSTED)));
+
+        assertThatThrownBy(() -> transactionService.create(
+                request(accountId, "-5.00", "USD", TransactionStatus.POSTED)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Money moves on a loan only through its loan payments");
+        assertThatThrownBy(() -> transactionService.update(txnId,
+                request(accountId, "-5.00", "USD", TransactionStatus.POSTED)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Money moves on a loan only through its loan payments");
+        verify(transactionRepository, never()).save(any());
+        verify(transactionRepository, never()).update(any());
+        verify(accountRepository, never()).adjustBalance(any(), any(), any());
+    }
+
+    @Test
     void createThrowsWhenCurrencyDoesNotMatchAccount() {
         UUID userId = UUID.randomUUID();
         UUID accountId = UUID.randomUUID();

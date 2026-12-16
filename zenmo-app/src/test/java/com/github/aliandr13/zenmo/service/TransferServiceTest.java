@@ -157,6 +157,23 @@ class TransferServiceTest {
     }
 
     @Test
+    void createRejectsTransfersFromOrToALoan() {
+        UUID loan = new UUID(0, 9);
+        givenAccount(checking, "USD", false);
+        given(accountRepository.findByIdAndUserId(loan, userId)).willReturn(Optional.of(Account.builder()
+                .id(loan).userId(userId).name("Car").type(AccountType.LOAN).currency("USD")
+                .currentBalance(new BigDecimal("-100.00")).createdAt(Instant.now()).build()));
+
+        assertThatThrownBy(() -> transferService.create(request(checking, loan, "1.00", TransactionStatus.POSTED)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Money moves on a loan only through its loan payments");
+        assertThatThrownBy(() -> transferService.create(request(loan, checking, "1.00", TransactionStatus.POSTED)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Money moves on a loan only through its loan payments");
+        verify(transactionRepository, never()).save(any());
+    }
+
+    @Test
     void createRejectsDifferentCurrencies() {
         givenAccount(checking, "USD", false);
         givenAccount(card, "EUR", false);

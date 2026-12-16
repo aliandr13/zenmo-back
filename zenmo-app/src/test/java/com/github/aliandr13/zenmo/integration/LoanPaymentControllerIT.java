@@ -184,6 +184,38 @@ class LoanPaymentControllerIT {
     }
 
     @Test
+    void plainTransactionsAndTransfersCannotTouchALoan() {
+        AccountResponse loan = createLoan("10000.00");
+        AccountResponse checking = createChecking("Checking", "2000.00");
+
+        assertThatThrownBy(() -> client.post()
+                .uri(base() + "/api/transactions")
+                .contentType(MediaType.APPLICATION_JSON)
+                .header(HttpHeaders.AUTHORIZATION, bearer())
+                .body(new TransactionRequest(loan.id(), null, DAY, DAY, new BigDecimal("-25.00"), "USD", "Late fee",
+                        null, POSTED))
+                .retrieve()
+                .toBodilessEntity())
+                .isInstanceOf(HttpClientErrorException.BadRequest.class);
+        for (TransferRequest transfer : List.of(
+                new TransferRequest(checking.id(), loan.id(), new BigDecimal("100.00"), DAY, DAY, null, POSTED),
+                new TransferRequest(loan.id(), checking.id(), new BigDecimal("100.00"), DAY, DAY, null, POSTED))) {
+            assertThatThrownBy(() -> client.post()
+                    .uri(base() + "/api/transfers")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .header(HttpHeaders.AUTHORIZATION, bearer())
+                    .body(transfer)
+                    .retrieve()
+                    .toBodilessEntity())
+                    .isInstanceOf(HttpClientErrorException.BadRequest.class);
+        }
+
+        assertThat(balance(loan.id())).isEqualByComparingTo("-10000.00");
+        assertThat(balance(checking.id())).isEqualByComparingTo("2000.00");
+        assertThat(transactions(loan.id())).isEmpty();
+    }
+
+    @Test
     void anotherUserCannotSeeOrChangeTheLoan() {
         AccountResponse loan = createLoan("10000.00");
         LoanPaymentResponse payment = create(loan.id(), request(DAY, "600.00", "100.00", null, null));

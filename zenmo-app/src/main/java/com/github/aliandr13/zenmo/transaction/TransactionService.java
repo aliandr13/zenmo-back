@@ -1,6 +1,7 @@
 package com.github.aliandr13.zenmo.transaction;
 
 import com.github.aliandr13.zenmo.account.Account;
+import com.github.aliandr13.zenmo.account.AccountType;
 import com.github.aliandr13.zenmo.common.ConflictException;
 import com.github.aliandr13.zenmo.common.NotFoundException;
 import com.github.aliandr13.zenmo.repository.AccountRepository;
@@ -173,7 +174,8 @@ public class TransactionService {
     }
 
     /**
-     * Checks that the account (and the category, if given) exist and belong to the user, that the currency matches
+     * Checks that the account (and the category, if given) exist and belong to the user, that it is not a loan, that
+     * the currency matches
      * the account, and that a POSTED transaction has a post date that is not before its transaction date.
      * Rejections are logged with the operation ({@code create}/{@code update}).
      */
@@ -181,6 +183,11 @@ public class TransactionService {
         Account account = accountRepository
                 .findByIdAndUserId(request.accountId(), user.userId())
                 .orElseThrow(() -> rejected(operation, txnId, new NotFoundException("Account not found")));
+        if (account.getType() == AccountType.LOAN) {
+            // Its balance must follow its loan payments (principal paid, remaining amount).
+            throw rejected(operation, txnId, new IllegalArgumentException(
+                    "Money moves on a loan only through its loan payments"));
+        }
         if (!account.getCurrency().equalsIgnoreCase(request.currency())) {
             throw rejected(operation, txnId, new IllegalArgumentException(
                     "Transaction currency " + request.currency()
