@@ -1,7 +1,7 @@
 # Zenmo
 
-Multi-user spending and credit card tracker backend. REST API for accounts, categories, and transactions with JWT
-authentication.
+Multi-user spending, credit card and loan tracker backend. REST API for accounts, credit card statements, loans and
+their payments, categories, transactions and transfers, with JWT authentication.
 
 ## Tech stack
 
@@ -66,7 +66,8 @@ Migrations:
 | V4      | `category`                                    |
 | V5      | `transactions`                                |
 | V6      | `statement` (drops `account.statement_balance`) |
-| V7      | Seed test user (`test@email.com`)             |
+| V7      | `loan_payments`, `transactions.loan_payment_id` (loans) |
+| V8      | Seed test user (`test@email.com`)             |
 
 ### 3. Configuration
 
@@ -94,6 +95,7 @@ Key properties:
 | `zenmo.refresh-cookie.secure`   | `true` (dev: `false`)           | `Secure` flag on the refresh cookie; env `ZENMO_REFRESHCOOKIE_SECURE` |
 | `zenmo.refresh-cookie.name`     | `zenmo_refresh`                 | Refresh cookie name                 |
 | `zenmo.refresh-cookie.path`     | `/api/auth`                     | Refresh cookie path                 |
+| `zenmo.default-time-zone`       | `${ZENMO_DEFAULT_TIME_ZONE:}`   | Zone for "today" when a request has no `X-Time-Zone` header (empty = the server's zone, UTC in Docker) |
 
 CORS allows `http://localhost:5173`, `http://localhost:3000`, and `https://zenmo.fyi`.
 
@@ -135,7 +137,10 @@ Base URL: `http://localhost:8080` (or your `server.port`).
 
 A missing, invalid or expired access token returns **401** with a JSON error body (clients should refresh and retry);
 403 means authenticated but not allowed. A duplicate (email, account name + type, category name) returns **409** with
-a `message` saying which. `DELETE` is idempotent: always **204**, also when the row is already gone or belongs to
+a `message` saying which. Errors are JSON (`status`, `error`, `message`, `path`, plus `fieldErrors` for invalid
+fields) with a readable `message`. "Today" (statement status, closing dates) is the caller's date: send the IANA zone
+in an `X-Time-Zone` header (the web UI does), else `zenmo.default-time-zone` (`ZENMO_DEFAULT_TIME_ZONE`; empty = the
+server's zone) is used. `DELETE` is idempotent: always **204**, also when the row is already gone or belongs to
 another user (it is then left untouched).
 
 Register, login and refresh return both tokens in the JSON body (native clients) **and** set the refresh token as a
@@ -167,23 +172,95 @@ Request body (`POST`; for `PATCH` see below):
 | Field              | Type    | Required | Notes                                          |
 |--------------------|---------|----------|------------------------------------------------|
 | `name`             | string  | Yes      | Max 200 chars; trimmed, must not be empty after trimming; unique per user + type, ignoring case (else `409`) |
-| `type`             | enum    | Yes      | `CHECKING`, `CASH`, `SAVINGS`, `CREDIT`        |
+| `type`             | enum    | Yes      | `CHECKING`, `CASH`, `SAVINGS`, `CREDIT`, `LOAN` |
 | `currency`         | string  | Yes      | 3 letters `A`–`Z`, any case (e.g. `USD`); else `400` |
-| `creditLimit`      | decimal | No       |                                                |
-| `currentBalance`   | decimal | No       | Defaults to `0`. For `CREDIT`, negative = owed |
-| `statementBalance` | decimal | No       | Defaults to `0`                                |
-| `paymentDueDay`    | integer | `CREDIT` | 1–31; required for `CREDIT`, must be empty otherwise |
+| `creditLimit`      | decimal | No       | `CREDIT` only                                  |
+| `currentBalance`   | decimal | No       | Defaults to `0`. For `CREDIT` and `LOAN`, negative = owed. Ignored for `LOAN` on create (it starts at −`loanAmount`) |
+| `paymentDueDay`    | integer | `CREDIT` | 1–31; required for `CREDIT`, optional for `LOAN`, must be empty otherwise |
 | `closingDay`       | integer | `CREDIT` | 1–31; required for `CREDIT`, must be empty otherwise |
+| `loanAmount`       | decimal | `LOAN`   | > 0, at most 2 decimals; required for `LOAN` (the amount borrowed) |
+| `loanStartDate`    | date    | `LOAN`   | `YYYY-MM-DD`; required for `LOAN`; payments can't be dated before it |
+| `monthlyPayment`   | decimal | No       | `LOAN` only; > 0, at most 2 decimals (clients prefill payments with it) |
 
 `PATCH /api/accounts/{id}` takes the same fields, all optional: send only what changes. A missing or `null` field
 keeps the stored value, so a balance changed by a transaction meanwhile is never overwritten by an edit that didn't
 touch it. Present fields are validated as above (e.g. a `name` that is empty after trimming → `400`). The merged account must be valid: switching
 to `CREDIT` needs both days (sent now or already stored); switching away from `CREDIT` clears the days and, unless a new
-one is sent, the credit limit. Only columns whose value really changes are written (amounts compare by value, so
-`100` equals `100.00`); a PATCH that changes nothing writes nothing. To clear a statement balance, send `0`. `PUT` is
-not supported (`405`).
+one is sent, the credit limit. A `LOAN` stays a `LOAN` and no other type becomes one (`400`); a new `loanAmount`
+moves the balance by the difference (unless `currentBalance` is sent too) and can't be less than the principal already
+paid, and `loanStartDate` can't move past the first payment (`400`). A `PATCH` of a loan's `currentBalance` is the only
+manual correction of its balance. Only columns whose value really changes are written (amounts compare by value, so
+`100` equals `100.00`); a PATCH that changes nothing writes nothing. `PUT` is not supported (`405`).
 
-Response also includes `id`, `archived`, and `createdAt`.
+Response: the fields above (without the ones that don't apply to the type, which are `null`) plus `id`, `archived`,
+`createdAt` and:
+
+| Field               | Notes |
+|---------------------|-------|
+| `pendingTotal`      | Sum of the account's `PENDING` transactions (`0` when none); not part of `currentBalance` |
+| `lastStatement`     | `CREDIT`: the latest statement with what is left to pay (see Statements); `null` otherwise or without one |
+| `statementMissing`  | `CREDIT`: `true` when the latest closed period (closing date before today) has no statement yet (one closed up to 7 days early counts) |
+| `statementBalance`  | Balance of `lastStatement` (`0` without one); kept for older clients |
+| `loanPrincipalPaid` | `LOAN`: principal of the `POSTED` payments |
+| `loanInterestPaid`  | `LOAN`: interest of the `POSTED` payments |
+
+For a loan, what is left to pay is `-currentBalance`, and `pendingTotal` is the principal of its `PENDING` payments.
+
+Deleting an account deletes its transactions, statements and loan payments. The other side of a transfer stays as an
+incomplete transfer (it can only be deleted), and a loan payment made from a deleted account becomes `incomplete`.
+
+### Statements (credit cards)
+
+| Method   | Path                                                | Description |
+|----------|-----------------------------------------------------|-------------|
+| `GET`    | `/api/accounts/{accountId}/statements`              | The card's statements, newest closing date first |
+| `GET`    | `/api/accounts/{accountId}/statements/suggestion`   | A prefilled statement to check against the bank. Query: `closingDate` (optional; default the most recent closing date before today) |
+| `POST`   | `/api/accounts/{accountId}/statements`              | Add a statement |
+| `PUT`    | `/api/accounts/{accountId}/statements/{id}`         | Replace a statement |
+| `DELETE` | `/api/accounts/{accountId}/statements/{id}`         | Delete a statement |
+
+Request body: `closingDate` (required, not in the future), `dueDate` (required, not before `closingDate`) and
+`balance` (required, at most 2 decimals; the amount billed at closing, positive when owed). Only `CREDIT` accounts have
+statements (`400`); a second statement with the same closing date is a `409`.
+
+A statement stores only the balance billed. The response adds `paid` (the `POSTED` credits on the card posted after
+the closing date and, when a newer statement exists, on or before its closing date), `remaining` (`balance − paid`,
+never below 0) and `status`: `PAID` (nothing left), `PARTIAL` (something paid, not due yet), `DUE` (nothing paid, not
+due yet) or `OVERDUE` (due date passed, something left). The suggestion's `balance` is the card's balance at the end of
+the closing date and its `dueDate` the first payment due day after it.
+
+### Loan payments
+
+| Method   | Path                                                | Description |
+|----------|-----------------------------------------------------|-------------|
+| `GET`    | `/api/accounts/{accountId}/loan-payments`           | The loan's payments, newest first |
+| `POST`   | `/api/accounts/{accountId}/loan-payments`           | Add a payment |
+| `PUT`    | `/api/accounts/{accountId}/loan-payments/{id}`      | Replace a payment |
+| `DELETE` | `/api/accounts/{accountId}/loan-payments/{id}`      | Delete a payment |
+
+Request body:
+
+| Field                | Type    | Required | Notes |
+|----------------------|---------|----------|-------|
+| `paymentDate`        | date    | Yes      | `YYYY-MM-DD`; not before the loan's `loanStartDate` |
+| `postDate`           | date    | `POSTED` | Required for `POSTED`, not before `paymentDate`; ignored for `PENDING` |
+| `status`             | enum    | Yes      | `PENDING`, `POSTED` (a payment takes a day or two: add it pending, then mark it posted) |
+| `total`              | decimal | Yes      | > 0, at most 2 decimals |
+| `interest`           | decimal | Yes      | 0 ≤ `interest` ≤ `total`, at most 2 decimals; principal = `total − interest` |
+| `fromAccountId`      | UUID    | No       | The paying account: same currency, not a loan, not archived (unless the payment already uses it). Omit for a past payment already in that account's history |
+| `interestCategoryId` | UUID    | No       | Category of the interest part |
+
+The account must be a `LOAN` (no new payments once it is archived), and the principal of all its payments can't exceed
+`loanAmount` (`400`, e.g. "Principal X is more than the remaining loan amount Y").
+
+The money moves in transactions that carry the payment's `loanPaymentId`, all with its status and dates: a transfer of
+the `total` from `fromAccountId` to the loan (without a paying account, one positive transaction on the loan), plus a
+negative `interest` transaction on the loan (with `interestCategoryId`) when interest > 0. So the loan's balance rises
+by the principal only. `PUT` replaces these transactions.
+
+The response adds `principal`, `remaining` (`loanAmount` minus the principal of this and all earlier payments, pending
+ones included), `paidPercent` (that principal as a share of `loanAmount`), `transferId`, and `incomplete`: `true` when
+the paying account was deleted since, in which case the payment can only be deleted (`PUT` → `409`).
 
 ### Categories
 
@@ -227,7 +304,32 @@ Request body:
 account type, so a credit card purchase makes its balance more negative). Deleting a `POSTED` transaction reverses
 it. Updating a transaction reverses the old version (if it was `POSTED`) and applies the new one (if it is `POSTED`),
 which covers pending → posted, amount changes and moving to another account. `PENDING` transactions never change the
-balance. `statementBalance` is not touched.
+balance.
+
+The response adds `transferId` and `counterpartAccountId` (the other side's account, `null` if it was deleted) for a
+side of a transfer, and `loanPaymentId` for a part of a loan payment. Those rows are changed only through
+`/api/transfers` or the loan payment: `PUT` / `DELETE` of them here returns `409`. A transaction on a `LOAN` account
+(new or moved there) is a `400`: money moves on a loan only through its payments.
+
+### Transfers
+
+| Method   | Path                  | Description |
+|----------|-----------------------|-------------|
+| `GET`    | `/api/transfers/{id}` | Get one transfer |
+| `POST`   | `/api/transfers`      | Move money between two of your accounts |
+| `PUT`    | `/api/transfers/{id}` | Update a transfer (both sides) |
+| `DELETE` | `/api/transfers/{id}` | Delete a transfer (both sides) |
+
+Request body: `fromAccountId`, `toAccountId` (required, different accounts in the same currency, not loans; an
+archived account only if the transfer already uses it), `amount` (required, > 0, at most 2 decimals),
+`transactionDate` (required), `postDate` (required for `POSTED`, not before `transactionDate`), `description`
+(optional, max 500) and `status` (required).
+
+A transfer is two transactions sharing its id: a negative one on the From account and a positive one on the To
+account, with no category or merchant, so it isn't spending or income. When `POSTED` it moves both balances. The
+response has the `amount` (positive), `currency`, both account and transaction ids (`null` for a side whose account was
+deleted) and the shared fields. A transfer that lost a side can only be deleted (`PUT` → `409`); a transfer that pays a
+loan is changed through its loan payment (`409` here).
 
 ### Actuator
 
@@ -248,7 +350,10 @@ zenmo-app/src/main/java/com/github/aliandr13/zenmo/
 ├── auth/             # AuthService, refresh tokens (+ JDBC repository), DTOs
 ├── category/         # Category entity, DTOs
 ├── transaction/      # Transaction entity, TransactionStatus, TransactionService, TransactionRepository (+ JDBC), DTOs
-├── controller/       # REST controllers: Auth, Account, Category, Transaction
+├── transfer/         # TransferService (a transfer = two transaction rows sharing transfer_id), DTOs
+├── statement/        # Credit card statements: Statement, StatementService, CreditCycle (+ JDBC repository), DTOs
+├── loan/             # Loan payments: LoanPayment, LoanPaymentService (+ JDBC repository), DTOs
+├── controller/       # REST controllers: Auth, Account, Category, Transaction, Transfer, Statement, LoanPayment
 ├── repository/       # Account and Category repositories (interface + *JdbcRepository)
 ├── service/          # AccountService, CategoryService (business rules, user ownership)
 ├── security/         # JWT, SecurityConfig, JwtAuthenticationFilter, AuthFacade, @CurrentUser
