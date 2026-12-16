@@ -45,6 +45,8 @@ public class LoanPaymentJdbcRepository implements LoanPaymentRepository {
             SELECT COALESCE(SUM(total - interest), 0) FROM loan_payments
             WHERE user_id = ? AND account_id = ? AND id IS DISTINCT FROM ?
             """;
+    private static final String FIRST_PAYMENT_DATE =
+            "SELECT MIN(payment_date) FROM loan_payments WHERE user_id = ? AND account_id = ?";
     private static final String POSTED_TOTALS =
             """
             SELECT account_id, SUM(total - interest) AS principal, SUM(interest) AS interest
@@ -92,6 +94,11 @@ public class LoanPaymentJdbcRepository implements LoanPaymentRepository {
     @Override
     public BigDecimal sumPrincipal(UUID userId, UUID accountId, UUID excludedId) {
         return jdbcTemplate.queryForObject(SUM_PRINCIPAL, BigDecimal.class, userId, accountId, excludedId);
+    }
+
+    @Override
+    public Optional<LocalDate> findFirstPaymentDate(UUID userId, UUID accountId) {
+        return Optional.ofNullable(jdbcTemplate.queryForObject(FIRST_PAYMENT_DATE, LocalDate.class, userId, accountId));
     }
 
     @Override

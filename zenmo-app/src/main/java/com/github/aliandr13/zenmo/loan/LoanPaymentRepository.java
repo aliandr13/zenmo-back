@@ -1,6 +1,7 @@
 package com.github.aliandr13.zenmo.loan;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -28,6 +29,11 @@ public interface LoanPaymentRepository {
      * {@code null}); 0 when there are none.
      */
     BigDecimal sumPrincipal(UUID userId, UUID accountId, UUID excludedId);
+
+    /**
+     * Returns the earliest payment date (any status) of a loan of the user; empty when it has no payments.
+     */
+    Optional<LocalDate> findFirstPaymentDate(UUID userId, UUID accountId);
 
     /**
      * Returns the totals of the POSTED payments of one loan of the user ({@link LoanTotals#NONE} when there are none).

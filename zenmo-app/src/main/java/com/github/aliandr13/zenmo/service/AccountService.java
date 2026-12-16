@@ -28,6 +28,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
@@ -153,13 +154,8 @@ public class AccountService {
         Account existing = accountRepository.findByIdAndUserIdForUpdate(id, user.userId())
                 .orElseThrow(() -> rejected("update", id, new NotFoundException("Account not found")));
         Account merged = merge(id, existing, request);
-        if (merged.getType() == AccountType.LOAN
-                && merged.getLoanAmount().compareTo(existing.getLoanAmount()) < 0) {
-            BigDecimal paid = loanPaymentRepository.sumPrincipal(user.userId(), id, null);
-            if (merged.getLoanAmount().compareTo(paid) < 0) {
-                throw rejected("update", id, new IllegalArgumentException(
-                        "Loan amount cannot be less than the principal already paid (" + paid + ")"));
-            }
+        if (merged.getType() == AccountType.LOAN) {
+            checkLoanAgainstPayments(user, id, existing, merged);
         }
         Map<AccountColumn, Object> changes = changedColumns(existing, merged);
         if (changes.isEmpty()) {
@@ -177,6 +173,28 @@ public class AccountService {
         }
         log.info("Account updated: id={}, changed={}", id, changes.keySet());
         return response(user, merged);
+    }
+
+    /**
+     * The recorded payments must still fit the changed loan: the amount can't go below the principal paid, and the
+     * start date can't move past the earliest payment (payments can't be dated before it, so they couldn't be edited).
+     * Only read when the value moves in the direction that could break this.
+     */
+    private void checkLoanAgainstPayments(CurrentUser user, UUID id, Account existing, Account merged) {
+        if (merged.getLoanAmount().compareTo(existing.getLoanAmount()) < 0) {
+            BigDecimal paid = loanPaymentRepository.sumPrincipal(user.userId(), id, null);
+            if (merged.getLoanAmount().compareTo(paid) < 0) {
+                throw rejected("update", id, new IllegalArgumentException(
+                        "Loan amount cannot be less than the principal already paid (" + paid + ")"));
+            }
+        }
+        if (merged.getLoanStartDate().isAfter(existing.getLoanStartDate())) {
+            Optional<LocalDate> first = loanPaymentRepository.findFirstPaymentDate(user.userId(), id);
+            if (first.isPresent() && first.get().isBefore(merged.getLoanStartDate())) {
+                throw rejected("update", id, new IllegalArgumentException(
+                        "Loan start date cannot be after the first payment (" + first.get() + ")"));
+            }
+        }
     }
 
     /** Applies the non-null fields of {@code request} to {@code existing} and validates the result. */

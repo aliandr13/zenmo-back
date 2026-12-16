@@ -287,6 +287,14 @@ class LoanPaymentControllerIT {
         assertThatThrownBy(() -> patchAccount(loan.id(), new AccountPatchRequest(null, null, null, null, null, null,
                 null, new BigDecimal("2999.99"), null, null)))
                 .isInstanceOf(HttpClientErrorException.BadRequest.class);
+
+        // The first payment is on DAY: the start date may move up to it, not past it.
+        assertThatThrownBy(() -> patchAccount(loan.id(), new AccountPatchRequest(null, null, null, null, null, null,
+                null, null, DAY.plusDays(1), null)))
+                .isInstanceOf(HttpClientErrorException.BadRequest.class);
+        assertThat(patchAccount(loan.id(), new AccountPatchRequest(null, null, null, null, null, null, null, null,
+                DAY, null)).loanStartDate()).isEqualTo(DAY);
+        update(loan.id(), list(loan.id()).getFirst().id(), request(DAY, "3000.00", "0.00", null, null));
     }
 
     // --- helpers ---

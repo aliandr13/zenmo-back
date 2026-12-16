@@ -845,6 +845,64 @@ class AccountServiceTest {
         assertThat(response.currentBalance()).isEqualByComparingTo("0.00");
     }
 
+    private static AccountPatchRequest startPatch(LocalDate start) {
+        return new AccountPatchRequest(null, null, null, null, null, null, null, null, start, null);
+    }
+
+    @Test
+    void updateLoanStartDateCannotMovePastTheFirstPayment() {
+        UUID accountId = UUID.randomUUID();
+        UUID userId = givenExisting(loan(accountId, UUID.randomUUID()));
+        given(loanPaymentRepository.findFirstPaymentDate(userId, accountId))
+                .willReturn(Optional.of(LocalDate.of(2024, 4, 1)));
+
+        assertThatThrownBy(() -> accountService.update(accountId, startPatch(LocalDate.of(2024, 4, 2))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Loan start date cannot be after the first payment (2024-04-01)");
+        verify(accountRepository, never()).updateColumns(any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"2024-04-01", "2024-03-20"})
+    void updateLoanStartDateUpToTheFirstPayment(String start) {
+        UUID accountId = UUID.randomUUID();
+        UUID userId = givenExisting(loan(accountId, UUID.randomUUID()));
+        given(loanPaymentRepository.findFirstPaymentDate(userId, accountId))
+                .willReturn(Optional.of(LocalDate.of(2024, 4, 1)));
+        given(accountRepository.updateColumns(eq(accountId), eq(userId), any())).willReturn(1);
+        given(loanPaymentRepository.postedTotals(userId, accountId)).willReturn(LoanTotals.NONE);
+
+        accountService.update(accountId, startPatch(LocalDate.parse(start)));
+
+        assertThat(capturedChanges(accountId, userId)).containsOnly(
+                entry(AccountColumn.LOAN_START_DATE, LocalDate.parse(start)));
+    }
+
+    @Test
+    void updateLoanStartDateOfALoanWithoutPayments() {
+        UUID accountId = UUID.randomUUID();
+        UUID userId = givenExisting(loan(accountId, UUID.randomUUID()));
+        given(loanPaymentRepository.findFirstPaymentDate(userId, accountId)).willReturn(Optional.empty());
+        given(accountRepository.updateColumns(eq(accountId), eq(userId), any())).willReturn(1);
+        given(loanPaymentRepository.postedTotals(userId, accountId)).willReturn(LoanTotals.NONE);
+
+        AccountResponse response = accountService.update(accountId, startPatch(LocalDate.of(2025, 1, 1)));
+
+        assertThat(response.loanStartDate()).isEqualTo(LocalDate.of(2025, 1, 1));
+    }
+
+    @Test
+    void updateLoanStartDateEarlierDoesNotReadPayments() {
+        UUID accountId = UUID.randomUUID();
+        UUID userId = givenExisting(loan(accountId, UUID.randomUUID()));
+        given(accountRepository.updateColumns(eq(accountId), eq(userId), any())).willReturn(1);
+        given(loanPaymentRepository.postedTotals(userId, accountId)).willReturn(LoanTotals.NONE);
+
+        accountService.update(accountId, startPatch(LOAN_START.minusDays(1)));
+
+        verify(loanPaymentRepository, never()).findFirstPaymentDate(any(), any());
+    }
+
     @Test
     void listAddsLoanTotalsToLoansOnly() {
         UUID userId = UUID.randomUUID();
