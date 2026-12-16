@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
@@ -26,6 +27,7 @@ import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -43,6 +45,10 @@ class BillControllerIT {
 
     @LocalServerPort
     private int port;
+
+    /** Archives accounts directly: the API has no way to archive one yet. */
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     private final RestClient client = IntegrationTestRestClient.create();
     private String token;
@@ -143,6 +149,25 @@ class BillControllerIT {
         token = mine;
         assertThat(create(new BillRequest("Phone", 5, BigDecimal.TEN, "eur", eur.id())).accountId())
                 .isEqualTo(eur.id());
+    }
+
+    @Test
+    void archivedAccountPaysOnlyTheBillsItAlreadyPays() {
+        AccountResponse old = createAccount("Old checking", AccountType.CHECKING, "USD");
+        AccountResponse current = createAccount("Checking", AccountType.CHECKING, "USD");
+        BillResponse phone = create(new BillRequest("Phone", 5, BigDecimal.TEN, "USD", old.id()));
+        BillResponse rent = create(new BillRequest("Rent", 1, BigDecimal.TEN, "USD", current.id()));
+        assertThat(jdbcTemplate.update("UPDATE account SET archived = TRUE WHERE id = ?", old.id())).isEqualTo(1);
+
+        assertStatus(HttpStatus.BAD_REQUEST,
+                () -> create(new BillRequest("Water", 5, BigDecimal.TEN, "USD", old.id())));
+        BillResponse kept = update(phone.id(), new BillRequest("Phone", 6, BigDecimal.ONE, "USD", old.id()));
+        assertThat(kept.accountId()).isEqualTo(old.id());
+        assertThat(kept.dueDay()).isEqualTo(6);
+        assertStatus(HttpStatus.BAD_REQUEST,
+                () -> update(rent.id(), new BillRequest("Rent", 1, BigDecimal.TEN, "USD", old.id())));
+        assertThat(list()).filteredOn(b -> b.id().equals(rent.id())).singleElement()
+                .extracting(BillResponse::accountId).isEqualTo(current.id());
     }
 
     @Test
