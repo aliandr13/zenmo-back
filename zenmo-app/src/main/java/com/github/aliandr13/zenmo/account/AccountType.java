@@ -7,5 +7,7 @@ public enum AccountType {
     CHECKING,
     CASH,
     CREDIT,
-    SAVINGS
+    SAVINGS,
+    /** An installment loan (car, home); see {@code loan.LoanPaymentService}. */
+    LOAN
 }

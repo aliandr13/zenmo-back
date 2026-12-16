@@ -202,9 +202,14 @@ public class TransactionService {
     }
 
     /**
-     * Rejects editing or deleting one leg of a transfer on its own, which would leave the two accounts out of sync.
+     * Rejects editing or deleting one leg of a transfer, or one part of a loan payment, on its own, which would leave
+     * the accounts (or the payment) out of sync.
      */
     private static void rejectTransferLeg(String operation, Transaction txn) {
+        if (txn.getLoanPaymentId() != null) {
+            throw rejected(operation, txn.getId(), new ConflictException(
+                    "This transaction is part of a loan payment; edit or delete the loan payment instead"));
+        }
         if (txn.getTransferId() != null) {
             throw rejected(operation, txn.getId(), new ConflictException(
                     "This transaction is part of a transfer; edit or delete the transfer instead"));
@@ -233,6 +238,7 @@ public class TransactionService {
                 request.merchant(),
                 request.status(),
                 createdAt,
+                null,
                 null,
                 null
         );

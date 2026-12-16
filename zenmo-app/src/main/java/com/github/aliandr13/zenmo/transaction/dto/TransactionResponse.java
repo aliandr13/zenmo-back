@@ -10,7 +10,8 @@ import java.util.UUID;
 /**
  * Response DTO for a transaction. For one leg of a transfer, {@code transferId} is set and
  * {@code counterpartAccountId} is the account of the other leg ({@code null} if that account was deleted). Responses of
- * create/update of a regular transaction have both {@code null}.
+ * create/update of a regular transaction have both {@code null}. {@code loanPaymentId} is set for the parts of a loan
+ * payment, which are changed only through {@code /api/accounts/{id}/loan-payments}.
  */
 public record TransactionResponse(
         UUID id,
@@ -25,7 +26,8 @@ public record TransactionResponse(
         TransactionStatus status,
         Instant createdAt,
         UUID transferId,
-        UUID counterpartAccountId
+        UUID counterpartAccountId,
+        UUID loanPaymentId
 ) {
     /**
      * Builds a response from an entity.
@@ -44,7 +46,8 @@ public record TransactionResponse(
                 t.getStatus(),
                 t.getCreatedAt(),
                 t.getTransferId(),
-                t.getCounterpartAccountId()
+                t.getCounterpartAccountId(),
+                t.getLoanPaymentId()
         );
     }
 }

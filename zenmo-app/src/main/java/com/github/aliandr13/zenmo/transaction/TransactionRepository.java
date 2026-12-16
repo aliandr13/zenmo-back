@@ -81,13 +81,26 @@ public interface TransactionRepository {
     int deleteByTransferIdAndUserId(UUID transferId, UUID userId);
 
     /**
-     * Saves a transaction (including its {@code transferId}).
+     * Returns the transactions of a loan payment of the user and locks them ({@code SELECT ... FOR UPDATE}, in id
+     * order) until the surrounding transaction ends. Must be called inside a transaction.
+     */
+    List<Transaction> findByLoanPaymentIdAndUserIdForUpdate(UUID loanPaymentId, UUID userId);
+
+    /**
+     * Deletes all transactions of a loan payment of the user.
+     *
+     * @return the number of rows deleted
+     */
+    int deleteByLoanPaymentIdAndUserId(UUID loanPaymentId, UUID userId);
+
+    /**
+     * Saves a transaction (including its {@code transferId} and {@code loanPaymentId}).
      */
     void save(Transaction txn);
 
     /**
      * Updates the editable fields of an existing transaction owned by {@code txn.getUserId()}.
-     * {@code id}, {@code userId}, {@code createdAt} and {@code transferId} are not changed.
+     * {@code id}, {@code userId}, {@code createdAt}, {@code transferId} and {@code loanPaymentId} are not changed.
      *
      * @return the number of rows updated (0 if the transaction no longer exists)
      */

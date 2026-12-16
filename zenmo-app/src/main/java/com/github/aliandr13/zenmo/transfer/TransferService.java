@@ -105,6 +105,7 @@ public class TransferService {
         if (legs.isEmpty()) {
             throw rejected("update", id, new NotFoundException("Transfer not found"));
         }
+        rejectLoanPayment("update", id, legs);
         if (legs.size() != 2) {
             throw rejected("update", id, new ConflictException(
                     "This transfer is incomplete because one of its accounts was deleted; delete it instead"));
@@ -140,6 +141,7 @@ public class TransferService {
             log.info("Transfer delete no-op (not found for user): id={}", id);
             return;
         }
+        rejectLoanPayment("delete", id, legs);
         transactionRepository.deleteByTransferIdAndUserId(id, user.userId());
         BalanceChanges changes = new BalanceChanges();
         legs.forEach(changes::reverse);
@@ -184,6 +186,16 @@ public class TransferService {
                     new IllegalArgumentException("Posted date cannot be before the transaction date"));
         }
         return from.getCurrency();
+    }
+
+    /**
+     * A transfer that pays a loan is changed only together with its loan payment.
+     */
+    private static void rejectLoanPayment(String operation, UUID transferId, List<Transaction> legs) {
+        if (legs.stream().anyMatch(t -> t.getLoanPaymentId() != null)) {
+            throw rejected(operation, transferId, new ConflictException(
+                    "This transfer is part of a loan payment; edit or delete the loan payment instead"));
+        }
     }
 
     private static <E extends RuntimeException> E rejected(String operation, UUID transferId, E ex) {

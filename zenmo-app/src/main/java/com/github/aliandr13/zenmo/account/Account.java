@@ -2,6 +2,7 @@ package com.github.aliandr13.zenmo.account;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -27,5 +28,11 @@ public class Account {
     private Integer paymentDueDay;
     private Integer closingDay;
     private boolean archived;
+    /** LOAN only: the amount borrowed (original principal). */
+    private BigDecimal loanAmount;
+    /** LOAN only: the day the loan started. */
+    private LocalDate loanStartDate;
+    /** LOAN only, optional: the regular monthly payment (prefills the payment form). */
+    private BigDecimal monthlyPayment;
     private Instant createdAt;
 }

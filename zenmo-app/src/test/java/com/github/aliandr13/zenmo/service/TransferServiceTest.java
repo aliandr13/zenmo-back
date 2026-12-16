@@ -320,6 +320,28 @@ class TransferServiceTest {
     }
 
     @Test
+    void updateAndDeleteRejectLoanPaymentTransferWithConflict() {
+        Transaction out = leg(checking, "-100.00", TransactionStatus.POSTED);
+        Transaction in = leg(card, "100.00", TransactionStatus.POSTED);
+        out.setLoanPaymentId(UUID.randomUUID());
+        in.setLoanPaymentId(out.getLoanPaymentId());
+        given(transactionRepository.findByTransferIdAndUserIdForUpdate(transferId, userId))
+                .willReturn(List.of(out, in));
+
+        assertThatThrownBy(() -> transferService.update(transferId,
+                request(checking, card, "50.00", TransactionStatus.POSTED)))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("part of a loan payment");
+        assertThatThrownBy(() -> transferService.delete(transferId))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("part of a loan payment");
+
+        verify(transactionRepository, never()).update(any());
+        verify(transactionRepository, never()).deleteByTransferIdAndUserId(any(), any());
+        verify(accountRepository, never()).adjustBalance(any(), any(), any());
+    }
+
+    @Test
     void deleteMissingIsNoOp() {
         given(transactionRepository.findByTransferIdAndUserIdForUpdate(transferId, userId)).willReturn(List.of());
 

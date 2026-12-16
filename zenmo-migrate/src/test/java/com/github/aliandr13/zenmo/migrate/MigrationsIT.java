@@ -52,7 +52,7 @@ class MigrationsIT {
                 ResultSet rs = st.executeQuery(
                         "SELECT count(*), bool_and(success) FROM flyway_schema_history WHERE version IS NOT NULL")) {
             rs.next();
-            assertThat(rs.getInt(1)).isEqualTo(7);
+            assertThat(rs.getInt(1)).isEqualTo(8);
             assertThat(rs.getBoolean(2)).isTrue();
         }
     }
@@ -126,6 +126,81 @@ class MigrationsIT {
         assertSqlState("23505", () -> insertStatement(card, closing, closing.plusDays(5)));
         LocalDate next = closing.plusMonths(1);
         assertSqlState("23514", () -> insertStatement(card, next, next.minusDays(1)));
+    }
+
+    @Test
+    void loanFieldsAreRequiredForLoansOnly() throws SQLException {
+        insertLoan("Car", "1000.00", LocalDate.of(2024, 3, 16), null);
+        insertLoan("Home", "1000.00", LocalDate.of(2024, 3, 16), 16);
+
+        assertSqlState("23514", () -> insertLoan("No amount", null, LocalDate.of(2024, 3, 16), null));
+        assertSqlState("23514", () -> insertLoan("Zero", "0.00", LocalDate.of(2024, 3, 16), null));
+        assertSqlState("23514", () -> insertLoan("No start", "1000.00", null, null));
+        assertSqlState("23514", () -> insertLoan("Bad day", "1000.00", LocalDate.of(2024, 3, 16), 32));
+        try (Connection c = connect(); PreparedStatement ps = c.prepareStatement(
+                "UPDATE account SET loan_amount = 1 WHERE id = ?")) {
+            ps.setObject(1, checking);
+            assertSqlState("23514", ps::executeUpdate);
+        }
+    }
+
+    @Test
+    void loanPaymentInterestIsWithinTheTotal() throws SQLException {
+        UUID loan = insertLoan("Van", "1000.00", LocalDate.of(2024, 3, 16), null);
+        UUID payment = insertLoanPayment(loan, "100.00", "100.00");
+
+        assertSqlState("23514", () -> insertLoanPayment(loan, "100.00", "100.01"));
+        assertSqlState("23514", () -> insertLoanPayment(loan, "100.00", "-0.01"));
+        assertSqlState("23514", () -> insertLoanPayment(loan, "0.00", "0.00"));
+        // Deleting the payment detaches its transactions instead of deleting them.
+        try (Connection c = connect(); Statement st = c.createStatement()) {
+            st.executeUpdate("INSERT INTO transactions (user_id, account_id, transaction_date, amount, currency, "
+                    + "status, loan_payment_id) VALUES ('" + TEST_USER + "', '" + checking
+                    + "', CURRENT_DATE, -7.77, 'USD', 'PENDING', '" + payment + "')");
+            st.executeUpdate("DELETE FROM loan_payments WHERE id = '" + payment + "'");
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT count(*) FROM transactions WHERE account_id = '" + checking + "' AND amount = -7.77")) {
+                rs.next();
+                assertThat(rs.getInt(1)).isEqualTo(1);
+            }
+        }
+    }
+
+    private static UUID insertLoan(String name, String amount, LocalDate start, Integer dueDay)
+            throws SQLException {
+        UUID id = UUID.randomUUID();
+        try (Connection c = connect(); PreparedStatement ps = c.prepareStatement(
+                """
+                INSERT INTO account (id, user_id, name, type, currency, loan_amount, loan_start_date, payment_due_day)
+                VALUES (?, ?, ?, 'LOAN', 'USD', ?, ?, ?)
+                """)) {
+            ps.setObject(1, id);
+            ps.setObject(2, TEST_USER);
+            ps.setString(3, name);
+            ps.setBigDecimal(4, amount == null ? null : new BigDecimal(amount));
+            ps.setObject(5, start);
+            ps.setObject(6, dueDay, java.sql.Types.INTEGER);
+            ps.executeUpdate();
+        }
+        return id;
+    }
+
+    /** Inserts a loan payment without an id, so the {@code uuidv7()} default is used. */
+    private static UUID insertLoanPayment(UUID loan, String total, String interest) throws SQLException {
+        try (Connection c = connect(); PreparedStatement ps = c.prepareStatement(
+                """
+                INSERT INTO loan_payments (user_id, account_id, payment_date, status, total, interest)
+                VALUES (?, ?, CURRENT_DATE, 'PENDING', ?, ?) RETURNING id
+                """)) {
+            ps.setObject(1, TEST_USER);
+            ps.setObject(2, loan);
+            ps.setBigDecimal(3, new BigDecimal(total));
+            ps.setBigDecimal(4, new BigDecimal(interest));
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getObject(1, UUID.class);
+            }
+        }
     }
 
     /** Inserts a statement without an id, so the {@code uuidv7()} default is used. */

@@ -8,6 +8,8 @@ import com.github.aliandr13.zenmo.account.dto.AccountRequest;
 import com.github.aliandr13.zenmo.account.dto.AccountResponse;
 import com.github.aliandr13.zenmo.common.ConflictException;
 import com.github.aliandr13.zenmo.common.NotFoundException;
+import com.github.aliandr13.zenmo.loan.LoanPaymentRepository;
+import com.github.aliandr13.zenmo.loan.LoanTotals;
 import com.github.aliandr13.zenmo.repository.AccountRepository;
 import com.github.aliandr13.zenmo.security.AuthFacade;
 import com.github.aliandr13.zenmo.security.CurrentUser;
@@ -44,6 +46,7 @@ public class AccountService {
     private final AccountRepository accountRepository;
     private final TransactionRepository transactionRepository;
     private final StatementRepository statementRepository;
+    private final LoanPaymentRepository loanPaymentRepository;
     private final AuthFacade authFacade;
     private final Clock clock;
 
@@ -51,10 +54,12 @@ public class AccountService {
      * Constructor.
      */
     public AccountService(AccountRepository accountRepository, TransactionRepository transactionRepository,
-                          StatementRepository statementRepository, AuthFacade authFacade, Clock clock) {
+                          StatementRepository statementRepository, LoanPaymentRepository loanPaymentRepository,
+                          AuthFacade authFacade, Clock clock) {
         this.accountRepository = accountRepository;
         this.transactionRepository = transactionRepository;
         this.statementRepository = statementRepository;
+        this.loanPaymentRepository = loanPaymentRepository;
         this.authFacade = authFacade;
         this.clock = clock;
     }
@@ -67,11 +72,12 @@ public class AccountService {
         CurrentUser user = authFacade.currentUser();
         Map<UUID, BigDecimal> pending = transactionRepository.sumPendingByAccountForUserId(user.userId());
         Map<UUID, PaidStatement> statements = statementRepository.findLatestByUserId(user.userId());
+        Map<UUID, LoanTotals> loans = loanPaymentRepository.postedTotalsByAccount(user.userId());
         LocalDate today = LocalDate.now(clock);
         return accountRepository.findByUserIdOrderByCreatedDesc(user.userId())
                 .stream()
                 .map(a -> response(a, pending.getOrDefault(a.getId(), BigDecimal.ZERO), statements.get(a.getId()),
-                        today))
+                        loans.getOrDefault(a.getId(), LoanTotals.NONE), today))
                 .toList();
     }
 
@@ -88,7 +94,8 @@ public class AccountService {
 
     /**
      * Creates a new account for the current user. The name is trimmed before saving; a name and type the user already
-     * has (case-insensitive, enforced by the database) is rejected with a {@link ConflictException}.
+     * has (case-insensitive, enforced by the database) is rejected with a {@link ConflictException}. A LOAN needs its
+     * amount and start date and starts at a balance of {@code -loanAmount}; other types get no loan fields.
      */
     @Transactional
     public AccountResponse create(AccountRequest request) {
@@ -96,17 +103,23 @@ public class AccountService {
         log.info("Account create requested: type={}, currency={}", request.type(), request.currency());
         CreditSchedule schedule = creditSchedule("create", null, request.type(), request.paymentDueDay(),
                 request.closingDay());
+        LoanTerms loan = loanTerms("create", null, request.type(), request.loanAmount(), request.loanStartDate(),
+                request.monthlyPayment());
+        BigDecimal balance = loan.amount() != null ? loan.amount().negate()
+                : request.currentBalance() != null ? request.currentBalance() : BigDecimal.ZERO;
         Account account = Account.builder()
                 .id(UUID.randomUUID())
                 .userId(user.userId())
                 .name(StringUtils.trimToEmpty(request.name()))
                 .type(request.type())
                 .currency(request.currency())
-                .creditLimit(request.creditLimit())
-                .currentBalance(
-                        request.currentBalance() != null ? request.currentBalance() : BigDecimal.ZERO)
+                .creditLimit(request.type() == AccountType.LOAN ? null : request.creditLimit())
+                .currentBalance(balance)
                 .paymentDueDay(schedule.paymentDueDay())
                 .closingDay(schedule.closingDay())
+                .loanAmount(loan.amount())
+                .loanStartDate(loan.startDate())
+                .monthlyPayment(loan.monthlyPayment())
                 .archived(false)
                 .createdAt(Instant.now().truncatedTo(ChronoUnit.MICROS)) // as stored (TIMESTAMPTZ)
                 .build();
@@ -117,15 +130,17 @@ public class AccountService {
         }
         log.info("Account created: id={}, type={}, currency={}", account.getId(), account.getType(),
                 account.getCurrency());
-        // A new account has no transactions or statements yet.
-        return response(account, BigDecimal.ZERO, null, LocalDate.now(clock));
+        // A new account has no transactions, statements or loan payments yet.
+        return response(account, BigDecimal.ZERO, null, LoanTotals.NONE, LocalDate.now(clock));
     }
 
     /**
      * Partially updates an account of the current user ({@code PATCH}): a {@code null} field of the request keeps the
      * stored value. The name is trimmed and checked for duplicates like on {@link #create}. The merged account must be
      * valid as a whole (e.g. switching to CREDIT needs both statement days, given now or already stored); leaving
-     * CREDIT clears the days and, unless a new one is given, the credit limit.
+     * CREDIT clears the days and, unless a new one is given, the credit limit. A LOAN stays a LOAN and no other type
+     * becomes one (400). A new loan amount moves the balance by the difference (unless a balance is given too) and
+     * can't be less than the principal already paid.
      *
      * <p>Only the columns whose value really changes are written, in one {@code UPDATE}; a request that changes nothing
      * writes nothing. The row is locked while it is read, so a POSTED transaction that changes the balance at the same
@@ -138,6 +153,14 @@ public class AccountService {
         Account existing = accountRepository.findByIdAndUserIdForUpdate(id, user.userId())
                 .orElseThrow(() -> rejected("update", id, new NotFoundException("Account not found")));
         Account merged = merge(id, existing, request);
+        if (merged.getType() == AccountType.LOAN
+                && merged.getLoanAmount().compareTo(existing.getLoanAmount()) < 0) {
+            BigDecimal paid = loanPaymentRepository.sumPrincipal(user.userId(), id, null);
+            if (merged.getLoanAmount().compareTo(paid) < 0) {
+                throw rejected("update", id, new IllegalArgumentException(
+                        "Loan amount cannot be less than the principal already paid (" + paid + ")"));
+            }
+        }
         Map<AccountColumn, Object> changes = changedColumns(existing, merged);
         if (changes.isEmpty()) {
             log.info("Account update done: id={}, nothing changed", id);
@@ -159,6 +182,20 @@ public class AccountService {
     /** Applies the non-null fields of {@code request} to {@code existing} and validates the result. */
     private static Account merge(UUID id, Account existing, AccountPatchRequest request) {
         AccountType type = request.type() != null ? request.type() : existing.getType();
+        if ((type == AccountType.LOAN) != (existing.getType() == AccountType.LOAN)) {
+            throw rejected("update", id, new IllegalArgumentException(
+                    "An account cannot be changed to or from a loan; create a new account instead"));
+        }
+        LoanTerms loan = loanTerms("update", id, type,
+                request.loanAmount() != null ? request.loanAmount() : existing.getLoanAmount(),
+                request.loanStartDate() != null ? request.loanStartDate() : existing.getLoanStartDate(),
+                request.monthlyPayment() != null ? request.monthlyPayment() : existing.getMonthlyPayment());
+        BigDecimal balance = request.currentBalance() != null ? request.currentBalance()
+                : existing.getCurrentBalance();
+        if (request.currentBalance() == null && loan.amount() != null) {
+            // More borrowed = more owed: the balance moves by the difference.
+            balance = balance.subtract(loan.amount().subtract(existing.getLoanAmount()));
+        }
         CreditSchedule schedule = creditSchedule("update", id, type,
                 request.paymentDueDay() != null ? request.paymentDueDay() : existing.getPaymentDueDay(),
                 request.closingDay() != null ? request.closingDay() : existing.getClosingDay());
@@ -177,10 +214,12 @@ public class AccountService {
                 .type(type)
                 .currency(request.currency() != null ? request.currency() : existing.getCurrency())
                 .creditLimit(creditLimit)
-                .currentBalance(request.currentBalance() != null
-                        ? request.currentBalance() : existing.getCurrentBalance())
+                .currentBalance(balance)
                 .paymentDueDay(schedule.paymentDueDay())
                 .closingDay(schedule.closingDay())
+                .loanAmount(loan.amount())
+                .loanStartDate(loan.startDate())
+                .monthlyPayment(loan.monthlyPayment())
                 .build();
     }
 
@@ -194,6 +233,9 @@ public class AccountService {
         putIfChanged(changes, AccountColumn.CURRENT_BALANCE, before.getCurrentBalance(), after.getCurrentBalance());
         putIfChanged(changes, AccountColumn.PAYMENT_DUE_DAY, before.getPaymentDueDay(), after.getPaymentDueDay());
         putIfChanged(changes, AccountColumn.CLOSING_DAY, before.getClosingDay(), after.getClosingDay());
+        putIfChanged(changes, AccountColumn.LOAN_AMOUNT, before.getLoanAmount(), after.getLoanAmount());
+        putIfChanged(changes, AccountColumn.LOAN_START_DATE, before.getLoanStartDate(), after.getLoanStartDate());
+        putIfChanged(changes, AccountColumn.MONTHLY_PAYMENT, before.getMonthlyPayment(), after.getMonthlyPayment());
         return changes;
     }
 
@@ -221,30 +263,53 @@ public class AccountService {
         log.info("Account delete done: id={}, deleted={}", id, deleted);
     }
 
-    /** The response for one stored account: reads its pending total and latest statement. */
+    /** The response for one stored account: reads its pending total, latest statement and loan totals. */
     private AccountResponse response(CurrentUser user, Account account) {
         BigDecimal pending = transactionRepository.sumPendingByUserIdAndAccountId(user.userId(), account.getId());
         PaidStatement latest = account.getType() == AccountType.CREDIT
                 ? statementRepository.findLatestByUserIdAndAccountId(user.userId(), account.getId()).orElse(null)
                 : null;
-        return response(account, pending, latest, LocalDate.now(clock));
+        LoanTotals loan = account.getType() == AccountType.LOAN
+                ? loanPaymentRepository.postedTotals(user.userId(), account.getId())
+                : null;
+        return response(account, pending, latest, loan, LocalDate.now(clock));
     }
 
     /**
      * Builds the response; statements are shown for credit cards only (a card changed to another type keeps its
-     * statements, but they are not shown).
+     * statements, but they are not shown), loan totals for loans only.
      */
-    static AccountResponse response(Account account, BigDecimal pending, PaidStatement latest, LocalDate today) {
+    static AccountResponse response(Account account, BigDecimal pending, PaidStatement latest, LoanTotals loan,
+                                    LocalDate today) {
+        LoanTotals loanTotals = account.getType() == AccountType.LOAN ? loan : null;
         if (account.getType() != AccountType.CREDIT) {
-            return AccountResponse.from(account, pending, null, false);
+            return AccountResponse.from(account, pending, null, false, loanTotals);
         }
         StatementResponse last = latest != null ? StatementResponse.from(latest, today) : null;
         boolean missing = CreditCycle.statementMissing(account.getClosingDay(),
                 last != null ? last.closingDate() : null, today);
-        return AccountResponse.from(account, pending, last, missing);
+        return AccountResponse.from(account, pending, last, missing, null);
     }
 
     private record CreditSchedule(Integer paymentDueDay, Integer closingDay) {
+    }
+
+    private record LoanTerms(BigDecimal amount, LocalDate startDate, BigDecimal monthlyPayment) {
+    }
+
+    /**
+     * A LOAN requires its amount and start date; other types have no loan fields (DB check constraint).
+     */
+    private static LoanTerms loanTerms(String operation, UUID id, AccountType type, BigDecimal amount,
+                                       LocalDate startDate, BigDecimal monthlyPayment) {
+        if (type != AccountType.LOAN) {
+            return new LoanTerms(null, null, null);
+        }
+        if (amount == null || startDate == null) {
+            throw rejected(operation, id,
+                    new IllegalArgumentException("LOAN accounts require loanAmount and loanStartDate"));
+        }
+        return new LoanTerms(amount, startDate, monthlyPayment);
     }
 
     /** {@link #resolveCreditSchedule}; an invalid schedule is logged as a rejection. */
@@ -263,11 +328,17 @@ public class AccountService {
     }
 
     /**
-     * Non-CREDIT accounts must not persist statement-cycle days (DB check constraints).
-     * CREDIT accounts require both fields in 1..31.
+     * Non-CREDIT accounts must not persist statement-cycle days (DB check constraints), except that a LOAN may have a
+     * payment due day. CREDIT accounts require both fields in 1..31.
      */
     private static CreditSchedule resolveCreditSchedule(
             AccountType type, Integer paymentDueDay, Integer closingDay) {
+        if (type == AccountType.LOAN) {
+            if (paymentDueDay != null && (paymentDueDay < 1 || paymentDueDay > 31)) {
+                throw new IllegalArgumentException("paymentDueDay must be between 1 and 31");
+            }
+            return new CreditSchedule(paymentDueDay, null);
+        }
         if (type != AccountType.CREDIT) {
             return new CreditSchedule(null, null);
         }
