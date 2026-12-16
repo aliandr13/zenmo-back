@@ -12,14 +12,27 @@ CREATE TABLE account
     closing_day       INTEGER,
     archived          BOOLEAN        NOT NULL DEFAULT FALSE,
     created_at        TIMESTAMPTZ    NOT NULL DEFAULT now(),
-    CONSTRAINT account_type_check CHECK (type IN ('CHECKING', 'CASH', 'CREDIT', 'SAVINGS')),
+    -- LOAN only (issue #21): the amount borrowed, the day the loan started, the regular payment (optional). A loan's
+    -- balance is negative while owed and starts at -loan_amount; its payments live in loan_payments (V7).
+    loan_amount       NUMERIC(19, 2),
+    loan_start_date   DATE,
+    monthly_payment   NUMERIC(19, 2),
+    CONSTRAINT account_type_check CHECK (type IN ('CHECKING', 'CASH', 'CREDIT', 'SAVINGS', 'LOAN')),
+    -- A credit card needs a payment due day, a loan may have one, other types have none.
     CONSTRAINT account_payment_due_day_check CHECK (
-        (type <> 'CREDIT' AND payment_due_day IS NULL)
+        (type NOT IN ('CREDIT', 'LOAN') AND payment_due_day IS NULL)
             OR (type = 'CREDIT' AND payment_due_day IS NOT NULL AND payment_due_day >= 1 AND payment_due_day <= 31)
+            OR (type = 'LOAN' AND (payment_due_day IS NULL OR (payment_due_day >= 1 AND payment_due_day <= 31)))
         ),
     CONSTRAINT account_closing_day_check CHECK (
         (type <> 'CREDIT' AND closing_day IS NULL)
             OR (type = 'CREDIT' AND closing_day IS NOT NULL AND closing_day >= 1 AND closing_day <= 31)
+        ),
+    -- Loan fields: amount and start date required for a loan, all NULL for every other type.
+    CONSTRAINT account_loan_fields_check CHECK (
+        (type <> 'LOAN' AND loan_amount IS NULL AND loan_start_date IS NULL AND monthly_payment IS NULL)
+            OR (type = 'LOAN' AND loan_amount IS NOT NULL AND loan_amount > 0 AND loan_start_date IS NOT NULL
+                AND (monthly_payment IS NULL OR monthly_payment > 0))
         )
 );
 
