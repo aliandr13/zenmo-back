@@ -20,6 +20,12 @@ public interface BillRepository {
     Optional<Bill> findByIdAndUserId(UUID id, UUID userId);
 
     /**
+     * Returns whether the user has a bill paid from {@code accountId} whose currency differs (ignoring case) from
+     * {@code currency}.
+     */
+    boolean existsByAccountIdWithOtherCurrency(UUID userId, UUID accountId, String currency);
+
+    /**
      * Saves a new bill.
      *
      * @throws org.springframework.dao.DuplicateKeyException if the user already has a bill with this name

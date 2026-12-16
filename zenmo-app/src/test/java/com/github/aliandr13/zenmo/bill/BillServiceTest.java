@@ -77,13 +77,18 @@ class BillServiceTest {
     }
 
     private void givenAccount(AccountType type, String currency) {
-        given(accountRepository.findByIdAndUserId(accountId, userId)).willReturn(Optional.of(Account.builder()
+        givenAccount(type, currency, false);
+    }
+
+    private void givenAccount(AccountType type, String currency, boolean archived) {
+        given(accountRepository.findByIdAndUserIdForUpdate(accountId, userId)).willReturn(Optional.of(Account.builder()
                 .id(accountId)
                 .userId(userId)
                 .name("Checking")
                 .type(type)
                 .currency(currency)
                 .currentBalance(BigDecimal.ZERO)
+                .archived(archived)
                 .build()));
     }
 
@@ -157,7 +162,7 @@ class BillServiceTest {
 
     @Test
     void createWithAccountOfAnotherUserIsRejected() {
-        given(accountRepository.findByIdAndUserId(accountId, userId)).willReturn(Optional.empty());
+        given(accountRepository.findByIdAndUserIdForUpdate(accountId, userId)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.create(request("Phone", 5, "USD", accountId)))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -173,6 +178,43 @@ class BillServiceTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("A loan cannot pay a bill");
         verify(billRepository, never()).save(any());
+    }
+
+    @Test
+    void createWithArchivedAccountIsRejected() {
+        givenAccount(AccountType.CHECKING, "USD", true);
+
+        assertThatThrownBy(() -> service.create(request("Phone", 5, "USD", accountId)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("An archived account cannot pay a bill");
+        verify(billRepository, never()).save(any());
+    }
+
+    @Test
+    void updateMayKeepTheArchivedAccountItAlreadyUses() {
+        UUID id = UUID.randomUUID();
+        Bill existing = stored(id, "Phone", 5).toBuilder().accountId(accountId).build();
+        given(billRepository.findByIdAndUserId(id, userId)).willReturn(Optional.of(existing));
+        givenAccount(AccountType.CHECKING, "USD", true);
+        given(billRepository.update(any())).willReturn(1);
+
+        BillResponse updated = service.update(id, request("Phone", 6, "USD", accountId));
+
+        assertThat(updated.accountId()).isEqualTo(accountId);
+        assertThat(updated.dueDay()).isEqualTo(6);
+    }
+
+    @Test
+    void updateCannotSwitchToAnArchivedAccount() {
+        UUID id = UUID.randomUUID();
+        Bill existing = stored(id, "Phone", 5).toBuilder().accountId(UUID.randomUUID()).build();
+        given(billRepository.findByIdAndUserId(id, userId)).willReturn(Optional.of(existing));
+        givenAccount(AccountType.CHECKING, "USD", true);
+
+        assertThatThrownBy(() -> service.update(id, request("Phone", 5, "USD", accountId)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("An archived account cannot pay a bill");
+        verify(billRepository, never()).update(any());
     }
 
     @Test

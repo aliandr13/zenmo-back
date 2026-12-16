@@ -74,7 +74,7 @@ public class BillService {
         log.info("Bill create requested: dueDay={}, accountId={}", request.dueDay(), request.accountId());
         Bill bill = toBill(UuidUtils.uuidV7(), user.userId(), request,
                 Instant.now(clock).truncatedTo(ChronoUnit.MICROS)); // as stored (TIMESTAMPTZ)
-        validateAccount("create", null, user, bill);
+        validateAccount("create", null, user, bill, null);
         try {
             billRepository.save(bill);
         } catch (DuplicateKeyException e) {
@@ -98,7 +98,7 @@ public class BillService {
         Bill existing = billRepository.findByIdAndUserId(id, user.userId())
                 .orElseThrow(() -> rejected("update", id, new NotFoundException(BILL_NOT_FOUND)));
         Bill bill = toBill(id, user.userId(), request, existing.getCreatedAt());
-        validateAccount("update", id, user, bill);
+        validateAccount("update", id, user, bill, existing.getAccountId());
         int updated;
         try {
             updated = billRepository.update(bill);
@@ -140,17 +140,24 @@ public class BillService {
     }
 
     /**
-     * Ensures the paying account (if any) is the user's, not a loan, and in the bill's currency. A missing account and
-     * one of another user get the same message so account ids of other users are not disclosed.
+     * Ensures the paying account (if any) is the user's, not a loan, not archived (unless the bill already uses it),
+     * and in the bill's currency. A missing account and one of another user get the same message so account ids of
+     * other users are not disclosed. The account row is locked, so a concurrent change of its currency (which
+     * {@code AccountService} rejects while bills in another currency use the account) waits for this transaction.
+     *
+     * @param currentAccountId the account the bill uses now ({@code null} on create)
      */
-    private void validateAccount(String operation, UUID id, CurrentUser user, Bill bill) {
+    private void validateAccount(String operation, UUID id, CurrentUser user, Bill bill, UUID currentAccountId) {
         if (bill.getAccountId() == null) {
             return;
         }
-        Account account = accountRepository.findByIdAndUserId(bill.getAccountId(), user.userId())
+        Account account = accountRepository.findByIdAndUserIdForUpdate(bill.getAccountId(), user.userId())
                 .orElseThrow(() -> rejected(operation, id, new IllegalArgumentException(ACCOUNT_NOT_FOUND)));
         if (account.getType() == AccountType.LOAN) {
             throw rejected(operation, id, new IllegalArgumentException("A loan cannot pay a bill"));
+        }
+        if (account.isArchived() && !account.getId().equals(currentAccountId)) {
+            throw rejected(operation, id, new IllegalArgumentException("An archived account cannot pay a bill"));
         }
         if (!account.getCurrency().equalsIgnoreCase(bill.getCurrency())) {
             throw rejected(operation, id,

@@ -15,6 +15,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -141,6 +142,18 @@ class BillControllerIT {
     }
 
     @Test
+    void accountCurrencyCannotChangeWhileBillsUseIt() {
+        AccountResponse checking = createAccount("Checking", AccountType.CHECKING, "USD");
+        BillResponse phone = create(new BillRequest("Phone", 5, BigDecimal.TEN, "USD", checking.id()));
+
+        assertStatus(HttpStatus.CONFLICT, () -> patchCurrency(checking.id(), "EUR"));
+        patchCurrency(checking.id(), "usd"); // same currency, other case: allowed
+
+        update(phone.id(), new BillRequest("Phone", 5, BigDecimal.TEN, "USD", null));
+        assertThat(patchCurrency(checking.id(), "EUR").currency()).isEqualTo("EUR");
+    }
+
+    @Test
     void billsOfAnotherUserAreInvisible() {
         BillResponse phone = create(new BillRequest("Phone", 5, BigDecimal.TEN, "USD", null));
 
@@ -219,6 +232,16 @@ class BillControllerIT {
                 .toBodilessEntity()
                 .getStatusCode()
                 .value());
+    }
+
+    private AccountResponse patchCurrency(UUID accountId, String currency) {
+        return client.patch()
+                .uri(base() + "/api/accounts/" + accountId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .header(HttpHeaders.AUTHORIZATION, bearer())
+                .body(Map.of("currency", currency))
+                .retrieve()
+                .body(AccountResponse.class);
     }
 
     private AccountResponse createAccount(String name, AccountType type, String currency) {

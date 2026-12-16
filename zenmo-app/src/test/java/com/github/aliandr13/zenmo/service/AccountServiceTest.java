@@ -6,6 +6,7 @@ import com.github.aliandr13.zenmo.account.AccountType;
 import com.github.aliandr13.zenmo.account.dto.AccountPatchRequest;
 import com.github.aliandr13.zenmo.account.dto.AccountRequest;
 import com.github.aliandr13.zenmo.account.dto.AccountResponse;
+import com.github.aliandr13.zenmo.bill.BillRepository;
 import com.github.aliandr13.zenmo.common.ConflictException;
 import com.github.aliandr13.zenmo.common.NotFoundException;
 import com.github.aliandr13.zenmo.loan.LoanPaymentRepository;
@@ -65,6 +66,9 @@ class AccountServiceTest {
     private LoanPaymentRepository loanPaymentRepository;
 
     @Mock
+    private BillRepository billRepository;
+
+    @Mock
     private AuthFacade authFacade;
 
     private AccountService accountService;
@@ -72,7 +76,7 @@ class AccountServiceTest {
     @BeforeEach
     void setUp() {
         accountService = new AccountService(accountRepository, transactionRepository, statementRepository,
-                loanPaymentRepository, authFacade,
+                loanPaymentRepository, billRepository, authFacade,
                 Clock.fixed(Instant.parse("2026-12-07T12:00:00Z"), ZoneOffset.UTC));
     }
 
@@ -279,6 +283,31 @@ class AccountServiceTest {
         assertThat(response.statementMissing()).isFalse();
         assertThat(response.pendingTotal()).isEqualByComparingTo("-7.00");
         assertThat(response.createdAt()).isEqualTo(Instant.parse("2024-01-01T00:00:00Z"));
+        verify(billRepository).existsByAccountIdWithOtherCurrency(userId, accountId, "EUR");
+    }
+
+    @Test
+    void updateOfCurrencyIsConflictWhileBillsUseTheOldOne() {
+        UUID accountId = UUID.randomUUID();
+        UUID userId = givenExisting(checking(accountId, UUID.randomUUID()));
+        given(billRepository.existsByAccountIdWithOtherCurrency(userId, accountId, "EUR")).willReturn(true);
+
+        assertThatThrownBy(() -> accountService.update(accountId,
+                new AccountPatchRequest(null, null, "EUR", null, null, null, null)))
+                .isInstanceOf(ConflictException.class)
+                .hasMessage("Bills paid from this account use USD; change or unlink them before changing the currency");
+        verify(accountRepository, never()).updateColumns(any(), any(), any());
+    }
+
+    @Test
+    void updateOfCurrencyCaseOnlyDoesNotCheckBills() {
+        UUID accountId = UUID.randomUUID();
+        UUID userId = givenExisting(checking(accountId, UUID.randomUUID()));
+        given(accountRepository.updateColumns(eq(accountId), eq(userId), any())).willReturn(1);
+
+        accountService.update(accountId, new AccountPatchRequest(null, null, "usd", null, null, null, null));
+
+        verifyNoInteractions(billRepository);
     }
 
     @Test

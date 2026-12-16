@@ -274,8 +274,9 @@ the paying account was deleted since, in which case the payment can only be dele
 Request body: `name` (required, max 200, trimmed, unique per user ignoring case, else `409`), `dueDay` (required,
 1–31; a day past the end of a month falls on its last day), `expectedAmount` (required, > 0, at most 2 decimals),
 `currency` (required, 3-letter code, stored upper-case) and `accountId` (optional paying account: one of the user's own,
-not a loan, in the bill's currency, else `400`; `PUT` without it clears it). Deleting the paying account keeps the
-bill without one.
+not a loan, not archived unless the bill already uses it, in the bill's currency, else `400`; `PUT` without it clears
+it). Deleting the paying account keeps the bill without one; changing its currency is a `409` while bills in the old
+currency use it.
 
 The response adds `nextDueDate`: the next due date on or after today (a bill due today is still upcoming), in the
 caller's time zone (`X-Time-Zone` header).

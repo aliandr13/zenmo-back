@@ -18,6 +18,10 @@ public class BillJdbcRepository implements BillRepository {
 
     private static final String GET_BY_USER = "SELECT * FROM bills WHERE user_id = ? ORDER BY LOWER(name), id";
     private static final String GET_BY_ID_AND_USER = "SELECT * FROM bills WHERE id = ? AND user_id = ?";
+    private static final String EXISTS_BY_ACCOUNT_WITH_OTHER_CURRENCY =
+            """
+            SELECT EXISTS (SELECT 1 FROM bills WHERE user_id = ? AND account_id = ? AND UPPER(currency) <> UPPER(?))
+            """;
     private static final String INSERT =
             """
             INSERT INTO bills (id, user_id, name, due_day, expected_amount, currency, account_id, created_at)
@@ -51,6 +55,12 @@ public class BillJdbcRepository implements BillRepository {
     @Override
     public Optional<Bill> findByIdAndUserId(UUID id, UUID userId) {
         return jdbc.query(GET_BY_ID_AND_USER, ROW_MAPPER, id, userId).stream().findFirst();
+    }
+
+    @Override
+    public boolean existsByAccountIdWithOtherCurrency(UUID userId, UUID accountId, String currency) {
+        return Boolean.TRUE.equals(
+                jdbc.queryForObject(EXISTS_BY_ACCOUNT_WITH_OTHER_CURRENCY, Boolean.class, userId, accountId, currency));
     }
 
     @Override
