@@ -41,8 +41,12 @@ import org.springframework.transaction.annotation.Transactional;
  * POSTED payment lowers the loan's debt by the principal only. All parts share the payment's status and dates and are
  * changed only through this service: an edit deletes the old parts and creates new ones.
  *
- * <p>Writes lock the payment row and its transactions, then the accounts involved in ascending id order (the order
- * {@link BalanceChanges} uses), so the check that payments don't exceed the loan amount sees no concurrent payment.
+ * <p>Writes lock the accounts involved first, in ascending id order (the order {@link BalanceChanges} uses), and only
+ * then the payment row and its transactions. That is the order of an account delete too (the account row, then its
+ * transactions by cascade), so the two can't deadlock; and since every write locks the loan, the check that payments
+ * don't exceed the loan amount sees no concurrent payment. An edit or delete learns the paying account from an
+ * unlocked read of the payment's transactions; if a concurrent edit changed it before the locks were taken, the
+ * request is rejected (409, try again) rather than touching an account it didn't lock first.
  */
 @Slf4j
 @Service
@@ -126,17 +130,17 @@ public class LoanPaymentService {
         CurrentUser user = authFacade.currentUser();
         log.info("Loan payment update requested: id={}, account={}, from={}, status={}",
                 id, accountId, request.fromAccountId(), request.status());
-        LoanPayment existing = loanPaymentRepository.findByIdAndUserIdForUpdate(id, user.userId())
-                .filter(p -> p.getAccountId().equals(accountId))
+        Locked locked = lockPayment("update", user, accountId, id, request.fromAccountId())
                 .orElseThrow(() -> rejected("update", id, new NotFoundException(PAYMENT_NOT_FOUND)));
-        List<Transaction> oldParts = transactionRepository.findByLoanPaymentIdAndUserIdForUpdate(id, user.userId());
-        UUID oldFrom = fromAccount(oldParts);
+        LoanPayment existing = locked.payment();
+        List<Transaction> oldParts = locked.parts();
+        UUID oldFrom = locked.from();
         if (oldFrom == null && oldParts.stream().anyMatch(t -> t.getTransferId() != null)) {
             throw rejected("update", id, new ConflictException(
                     "This loan payment is incomplete because the account it was paid from was deleted; "
                             + "delete it instead"));
         }
-        Map<UUID, Account> accounts = lockAccounts(user, accountId, request.fromAccountId(), oldFrom);
+        Map<UUID, Account> accounts = locked.accounts();
         Account loan = loanOf("update", id, accounts, accountId);
         validate("update", id, request, loan, accounts, oldFrom, user);
         LoanPayment updated = toPayment(id, user.userId(), accountId, request, existing.getCreatedAt());
@@ -164,19 +168,19 @@ public class LoanPaymentService {
     public void delete(UUID accountId, UUID id) {
         CurrentUser user = authFacade.currentUser();
         log.info("Loan payment delete requested: id={}, account={}", id, accountId);
-        Optional<LoanPayment> found = loanPaymentRepository.findByIdAndUserIdForUpdate(id, user.userId())
-                .filter(p -> p.getAccountId().equals(accountId));
+        Optional<Locked> found = lockPayment("delete", user, accountId, id, null);
         if (found.isEmpty()) {
             log.info("Loan payment delete no-op (not found for user and account): id={}", id);
             return;
         }
-        List<Transaction> parts = transactionRepository.findByLoanPaymentIdAndUserIdForUpdate(id, user.userId());
+        List<Transaction> parts = found.get().parts();
         transactionRepository.deleteByLoanPaymentIdAndUserId(id, user.userId());
         loanPaymentRepository.deleteByIdAndUserId(id, user.userId());
         BalanceChanges changes = new BalanceChanges();
         parts.forEach(changes::reverse);
         changes.applyTo(accountRepository, user.userId());
-        log.info("Loan payment deleted: id={}, parts={}, status={}", id, parts.size(), found.get().getStatus());
+        log.info("Loan payment deleted: id={}, parts={}, status={}",
+                id, parts.size(), found.get().payment().getStatus());
     }
 
     /**
@@ -192,6 +196,35 @@ public class LoanPaymentService {
             rows.add(LoanPaymentResponse.from(p, loanAmount.subtract(paid), percent));
         }
         return rows.reversed();
+    }
+
+    /** A payment locked with its transactions and accounts; {@code from} is the paying account, if any. */
+    private record Locked(LoanPayment payment, List<Transaction> parts, UUID from, Map<UUID, Account> accounts) {
+    }
+
+    /**
+     * Locks the accounts (the loan, {@code newFrom} and the payment's current paying account, read without a lock),
+     * then the payment row and its transactions. Empty when the payment is missing or belongs to another loan.
+     *
+     * @throws ConflictException if the paying account changed between the unlocked read and the locks
+     */
+    private Optional<Locked> lockPayment(String operation, CurrentUser user, UUID accountId, UUID id,
+                                         UUID newFrom) {
+        UUID from = fromAccount(transactionRepository.findByLoanPaymentIdAndUserId(id, user.userId()));
+        Map<UUID, Account> accounts = lockAccounts(user, accountId, newFrom, from);
+        Optional<LoanPayment> payment = loanPaymentRepository.findByIdAndUserIdForUpdate(id, user.userId())
+                .filter(p -> p.getAccountId().equals(accountId));
+        if (payment.isEmpty()) {
+            return Optional.empty();
+        }
+        List<Transaction> parts = transactionRepository.findByLoanPaymentIdAndUserIdForUpdate(id, user.userId());
+        UUID lockedFrom = fromAccount(parts);
+        // null: the paying account was deleted meanwhile, which needs no lock.
+        if (lockedFrom != null && !lockedFrom.equals(from)) {
+            throw rejected(operation, id, new ConflictException(
+                    "This loan payment was changed at the same time; please try again"));
+        }
+        return Optional.of(new Locked(payment.get(), parts, lockedFrom, accounts));
     }
 
     private LoanPaymentResponse find(CurrentUser user, Account loan, UUID id) {

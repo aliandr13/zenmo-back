@@ -312,8 +312,10 @@ class LoanPaymentServiceTest {
         LoanPayment existing = payment(DAY, "500.00", "50.00").toBuilder().id(paymentId).build();
         given(loanPaymentRepository.findByIdAndUserIdForUpdate(paymentId, userId)).willReturn(Optional.of(existing));
         UUID transferId = UUID.randomUUID();
-        given(transactionRepository.findByLoanPaymentIdAndUserIdForUpdate(paymentId, userId)).willReturn(List.of(
-                part(checking, "-500.00", transferId), part(loanId, "500.00", transferId), part(loanId, "-50.00", null)));
+        List<Transaction> oldParts = List.of(
+                part(checking, "-500.00", transferId), part(loanId, "500.00", transferId), part(loanId, "-50.00", null));
+        given(transactionRepository.findByLoanPaymentIdAndUserId(paymentId, userId)).willReturn(oldParts);
+        given(transactionRepository.findByLoanPaymentIdAndUserIdForUpdate(paymentId, userId)).willReturn(oldParts);
         givenLocked(checking(), loan());
         given(loanPaymentRepository.sumPrincipal(userId, loanId, paymentId)).willReturn(BigDecimal.ZERO);
         given(loanPaymentRepository.update(any())).willReturn(1);
@@ -341,8 +343,9 @@ class LoanPaymentServiceTest {
         LoanPayment existing = payment(DAY, "500.00", "0.00").toBuilder().id(paymentId).build();
         given(loanPaymentRepository.findByIdAndUserIdForUpdate(paymentId, userId)).willReturn(Optional.of(existing));
         UUID transferId = UUID.randomUUID();
-        given(transactionRepository.findByLoanPaymentIdAndUserIdForUpdate(paymentId, userId)).willReturn(List.of(
-                part(checking, "-500.00", transferId), part(loanId, "500.00", transferId)));
+        List<Transaction> oldParts = List.of(part(checking, "-500.00", transferId), part(loanId, "500.00", transferId));
+        given(transactionRepository.findByLoanPaymentIdAndUserId(paymentId, userId)).willReturn(oldParts);
+        given(transactionRepository.findByLoanPaymentIdAndUserIdForUpdate(paymentId, userId)).willReturn(oldParts);
         givenLocked(checking().toBuilder().archived(true).build(), loan());
         given(loanPaymentRepository.sumPrincipal(userId, loanId, paymentId)).willReturn(BigDecimal.ZERO);
         given(loanPaymentRepository.update(any())).willReturn(1);
@@ -368,6 +371,47 @@ class LoanPaymentServiceTest {
                     .hasMessage("Loan payment not found");
         }
         verify(transactionRepository, never()).deleteByLoanPaymentIdAndUserId(any(), any());
+    }
+
+    @Test
+    void updateLocksTheAccountsBeforeThePayment() {
+        LoanPayment existing = payment(DAY, "500.00", "0.00");
+        given(loanPaymentRepository.findByIdAndUserIdForUpdate(paymentId, userId)).willReturn(Optional.of(existing));
+        givenLocked(checking(), loan());
+        given(loanPaymentRepository.sumPrincipal(userId, loanId, paymentId)).willReturn(BigDecimal.ZERO);
+        given(loanPaymentRepository.update(any())).willReturn(1);
+        given(loanPaymentRepository.findByUserIdAndAccountId(userId, loanId)).willReturn(List.of(existing));
+
+        service.update(loanId, paymentId, request("500.00", "0.00", checking, TransactionStatus.POSTED));
+
+        InOrder locks = inOrder(transactionRepository, accountRepository, loanPaymentRepository);
+        locks.verify(transactionRepository).findByLoanPaymentIdAndUserId(paymentId, userId);
+        locks.verify(accountRepository).findByIdAndUserIdForUpdate(checking, userId);
+        locks.verify(accountRepository).findByIdAndUserIdForUpdate(loanId, userId);
+        locks.verify(loanPaymentRepository).findByIdAndUserIdForUpdate(paymentId, userId);
+        locks.verify(transactionRepository).findByLoanPaymentIdAndUserIdForUpdate(paymentId, userId);
+    }
+
+    @Test
+    void updateAndDeleteRejectAPayingAccountChangedBeforeTheLocks() {
+        UUID other = new UUID(0, 7);
+        UUID transferId = UUID.randomUUID();
+        given(transactionRepository.findByLoanPaymentIdAndUserId(paymentId, userId))
+                .willReturn(List.of(part(checking, "-500.00", transferId), part(loanId, "500.00", transferId)));
+        // A concurrent edit moved the payment to another account before ours got the locks.
+        given(transactionRepository.findByLoanPaymentIdAndUserIdForUpdate(paymentId, userId))
+                .willReturn(List.of(part(other, "-500.00", transferId), part(loanId, "500.00", transferId)));
+        given(loanPaymentRepository.findByIdAndUserIdForUpdate(paymentId, userId))
+                .willReturn(Optional.of(payment(DAY, "500.00", "0.00")));
+
+        assertThatThrownBy(() -> service.update(loanId, paymentId,
+                request("500.00", "0.00", null, TransactionStatus.POSTED)))
+                .isInstanceOf(ConflictException.class)
+                .hasMessage("This loan payment was changed at the same time; please try again");
+        assertThatThrownBy(() -> service.delete(loanId, paymentId))
+                .isInstanceOf(ConflictException.class);
+        verify(transactionRepository, never()).deleteByLoanPaymentIdAndUserId(any(), any());
+        verify(accountRepository, never()).adjustBalance(any(), any(), any());
     }
 
     @Test
@@ -406,12 +450,19 @@ class LoanPaymentServiceTest {
         given(loanPaymentRepository.findByIdAndUserIdForUpdate(paymentId, userId))
                 .willReturn(Optional.of(payment(DAY, "545.86", "95.15")));
         UUID transferId = UUID.randomUUID();
-        given(transactionRepository.findByLoanPaymentIdAndUserIdForUpdate(paymentId, userId)).willReturn(List.of(
-                part(checking, "-545.86", transferId), part(loanId, "545.86", transferId),
-                part(loanId, "-95.15", null)));
+        List<Transaction> parts = List.of(part(checking, "-545.86", transferId), part(loanId, "545.86", transferId),
+                part(loanId, "-95.15", null));
+        given(transactionRepository.findByLoanPaymentIdAndUserId(paymentId, userId)).willReturn(parts);
+        given(transactionRepository.findByLoanPaymentIdAndUserIdForUpdate(paymentId, userId)).willReturn(parts);
 
         service.delete(loanId, paymentId);
 
+        // Accounts first (in id order), then the payment and its transactions: the order of an account delete.
+        InOrder locks = inOrder(accountRepository, loanPaymentRepository, transactionRepository);
+        locks.verify(accountRepository).findByIdAndUserIdForUpdate(checking, userId);
+        locks.verify(accountRepository).findByIdAndUserIdForUpdate(loanId, userId);
+        locks.verify(loanPaymentRepository).findByIdAndUserIdForUpdate(paymentId, userId);
+        locks.verify(transactionRepository).findByLoanPaymentIdAndUserIdForUpdate(paymentId, userId);
         InOrder order = inOrder(transactionRepository, loanPaymentRepository);
         order.verify(transactionRepository).deleteByLoanPaymentIdAndUserId(paymentId, userId);
         order.verify(loanPaymentRepository).deleteByIdAndUserId(paymentId, userId);

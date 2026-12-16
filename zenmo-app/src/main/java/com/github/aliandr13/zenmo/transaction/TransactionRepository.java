@@ -81,6 +81,11 @@ public interface TransactionRepository {
     int deleteByTransferIdAndUserId(UUID transferId, UUID userId);
 
     /**
+     * Returns the transactions of a loan payment of the user, ordered by id, without locking them.
+     */
+    List<Transaction> findByLoanPaymentIdAndUserId(UUID loanPaymentId, UUID userId);
+
+    /**
      * Returns the transactions of a loan payment of the user and locks them ({@code SELECT ... FOR UPDATE}, in id
      * order) until the surrounding transaction ends. Must be called inside a transaction.
      */

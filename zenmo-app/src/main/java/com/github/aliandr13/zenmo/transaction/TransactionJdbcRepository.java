@@ -38,6 +38,8 @@ public class TransactionJdbcRepository implements TransactionRepository {
     private static final String GET_BY_TRANSFER_ID_AND_USER_FOR_UPDATE =
             "SELECT * FROM transactions WHERE transfer_id = ? AND user_id = ? ORDER BY id FOR UPDATE";
 
+    private static final String GET_BY_LOAN_PAYMENT_ID_AND_USER =
+            "SELECT * FROM transactions WHERE loan_payment_id = ? AND user_id = ? ORDER BY id";
     private static final String GET_BY_LOAN_PAYMENT_ID_AND_USER_FOR_UPDATE =
             "SELECT * FROM transactions WHERE loan_payment_id = ? AND user_id = ? ORDER BY id FOR UPDATE";
     private static final String DELETE_BY_LOAN_PAYMENT_ID =
@@ -183,6 +185,11 @@ public class TransactionJdbcRepository implements TransactionRepository {
     @Override
     public int deleteByTransferIdAndUserId(UUID transferId, UUID userId) {
         return jdbcTemplate.update(DELETE_BY_TRANSFER_ID, transferId, userId);
+    }
+
+    @Override
+    public List<Transaction> findByLoanPaymentIdAndUserId(UUID loanPaymentId, UUID userId) {
+        return jdbcTemplate.query(GET_BY_LOAN_PAYMENT_ID_AND_USER, ROW_MAPPER, loanPaymentId, userId);
     }
 
     @Override
