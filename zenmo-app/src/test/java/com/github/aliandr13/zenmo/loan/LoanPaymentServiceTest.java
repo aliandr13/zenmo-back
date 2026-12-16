@@ -257,12 +257,15 @@ class LoanPaymentServiceTest {
         UUID missing = new UUID(0, 3);
         UUID archived = new UUID(0, 4);
         UUID euro = new UUID(0, 5);
+        UUID otherLoan = new UUID(0, 6);
         givenLocked(loan(), checking().toBuilder().id(archived).archived(true).build(),
-                checking().toBuilder().id(euro).currency("EUR").build());
+                checking().toBuilder().id(euro).currency("EUR").build(), loan().toBuilder().id(otherLoan).build());
         given(accountRepository.findByIdAndUserIdForUpdate(missing, userId)).willReturn(Optional.empty());
 
         assertCreateRejected(loanId, request("1.00", "0.00", loanId, TransactionStatus.POSTED),
                 IllegalArgumentException.class, "Cannot pay a loan from itself");
+        assertCreateRejected(loanId, request("1.00", "0.00", otherLoan, TransactionStatus.POSTED),
+                IllegalArgumentException.class, "Cannot pay a loan from another loan");
         assertCreateRejected(loanId, request("1.00", "0.00", missing, TransactionStatus.POSTED),
                 NotFoundException.class, "Source account not found");
         assertCreateRejected(loanId, request("1.00", "0.00", archived, TransactionStatus.POSTED),

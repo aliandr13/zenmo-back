@@ -218,6 +218,9 @@ class LoanPaymentControllerIT {
         assertBadRequest(loan.id(), request(START.minusDays(1), "10.00", "0.00", null, null));
         assertBadRequest(loan.id(), request(DAY, "1000.01", "0.00", null, null)); // principal > loan amount
         assertBadRequest(checking.id(), request(DAY, "10.00", "0.00", null, null)); // not a loan
+        AccountResponse otherLoan = createLoan("500.00");
+        assertBadRequest(loan.id(), request(DAY, "10.00", "0.00", otherLoan.id(), null)); // paid from a loan
+        assertThat(balance(otherLoan.id())).isEqualByComparingTo("-500.00");
         assertThat(list(loan.id())).isEmpty();
 
         create(loan.id(), request(DAY, "1000.00", "0.00", null, null)); // pays it off

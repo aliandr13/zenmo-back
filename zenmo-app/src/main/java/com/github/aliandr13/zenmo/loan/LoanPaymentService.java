@@ -236,7 +236,7 @@ public class LoanPaymentService {
 
     /**
      * Checks the request against the loan: interest within the total, status and dates, the paying account (the
-     * user's, not the loan, not archived unless the payment already uses it, same currency), the interest category,
+     * user's, not a loan, not archived unless the payment already uses it, same currency), the interest category,
      * and that the principal of all payments stays within the loan amount.
      */
     private void validate(String operation, UUID id, LoanPaymentRequest request, Account loan,
@@ -280,6 +280,10 @@ public class LoanPaymentService {
         Account from = accounts.get(fromId);
         if (from == null) {
             throw rejected(operation, id, new NotFoundException("Source account not found"));
+        }
+        if (from.getType() == AccountType.LOAN) {
+            // It would raise that loan's debt outside its own payment history.
+            throw rejected(operation, id, new IllegalArgumentException("Cannot pay a loan from another loan"));
         }
         if (from.isArchived() && !fromId.equals(currentFrom)) {
             throw rejected(operation, id, new IllegalArgumentException("Cannot pay from an archived account"));
