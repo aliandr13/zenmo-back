@@ -52,7 +52,7 @@ class MigrationsIT {
                 ResultSet rs = st.executeQuery(
                         "SELECT count(*), bool_and(success) FROM flyway_schema_history WHERE version IS NOT NULL")) {
             rs.next();
-            assertThat(rs.getInt(1)).isEqualTo(8);
+            assertThat(rs.getInt(1)).isEqualTo(9);
             assertThat(rs.getBoolean(2)).isTrue();
         }
     }
@@ -163,6 +163,40 @@ class MigrationsIT {
                 rs.next();
                 assertThat(rs.getInt(1)).isEqualTo(1);
             }
+        }
+    }
+
+    @Test
+    void billNameIsUniqueIgnoringCaseAndDeletingTheAccountKeepsTheBill() throws SQLException {
+        UUID wallet = insertAccount("Wallet", "CASH");
+        insertBill("Water", 15, "20.00", wallet);
+
+        assertSqlState("23505", () -> insertBill("WATER", 1, "1.00", null));
+        assertSqlState("23514", () -> insertBill("Day 0", 0, "1.00", null));
+        assertSqlState("23514", () -> insertBill("Day 32", 32, "1.00", null));
+        assertSqlState("23514", () -> insertBill("Zero", 31, "0.00", null));
+        try (Connection c = connect(); Statement st = c.createStatement()) {
+            st.executeUpdate("DELETE FROM account WHERE id = '" + wallet + "'");
+            try (ResultSet rs = st.executeQuery("SELECT account_id FROM bills WHERE name = 'Water'")) {
+                assertThat(rs.next()).isTrue();
+                assertThat(rs.getObject(1)).isNull();
+            }
+        }
+    }
+
+    /** Inserts a bill without an id, so the {@code uuidv7()} default is used. */
+    private static void insertBill(String name, int dueDay, String amount, UUID accountId) throws SQLException {
+        try (Connection c = connect(); PreparedStatement ps = c.prepareStatement(
+                """
+                INSERT INTO bills (user_id, name, due_day, expected_amount, currency, account_id)
+                VALUES (?, ?, ?, ?, 'USD', ?)
+                """)) {
+            ps.setObject(1, TEST_USER);
+            ps.setString(2, name);
+            ps.setInt(3, dueDay);
+            ps.setBigDecimal(4, new BigDecimal(amount));
+            ps.setObject(5, accountId);
+            ps.executeUpdate();
         }
     }
 
