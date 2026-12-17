@@ -67,7 +67,8 @@ Migrations:
 | V5      | `transactions`                                |
 | V6      | `statement` (drops `account.statement_balance`) |
 | V7      | `loan_payments`, `transactions.loan_payment_id` (loans) |
-| V8      | Seed test user (`test@email.com`)             |
+| V8      | `bills` (recurring monthly bills)             |
+| V9      | Seed test user (`test@email.com`)             |
 
 ### 3. Configuration
 

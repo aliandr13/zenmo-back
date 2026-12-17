@@ -26,7 +26,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Testcontainers(disabledWithoutDocker = true)
 class MigrationsIT {
 
-    /** Seeded by V8. */
+    /** Seeded by V9. */
     private static final UUID TEST_USER = UUID.fromString("3e1fdcdf-3031-431a-ba1e-04cd08d5a8fa");
 
     @Container
