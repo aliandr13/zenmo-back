@@ -129,6 +129,21 @@ mvn -pl zenmo-app org.pitest:pitest-maven:mutationCoverage   # PIT mutation test
 mvn checkstyle:check                                         # Google Java Style
 ```
 
+### 6. Releases (Docker images)
+
+CI (`.github/workflows/maven.yml`) builds and tests every pull request and every push to `main`, but publishes the
+`zenmo-back` and `zenmo-migrate` images to GHCR only for a version tag `vX.Y.Z` on a commit on `main` (pushed by hand,
+or created with a GitHub Release). The tag must equal `<revision>` in `pom.xml`. The images get the tags `X.Y.Z`, `X.Y`
+and `latest`, and the workflow creates the GitHub Release with generated notes if it doesn't exist yet. To release,
+after the version bump is merged:
+
+```bash
+git checkout main && git pull
+tag="v$(sed -nE 's|.*<revision>(.+)</revision>.*|\1|p' pom.xml)" && git tag "$tag" && git push origin "$tag"
+```
+
+`docker-compose.yml` runs `latest` unless `ZENMO_BACK_VERSION` (API + migrate) or `ZENMO_UI_VERSION` pins a version.
+
 ## API overview
 
 Base URL: `http://localhost:8080` (or your `server.port`).
