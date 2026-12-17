@@ -1,7 +1,7 @@
 # Zenmo
 
 Multi-user spending, credit card and loan tracker backend. REST API for accounts, credit card statements, loans and
-their payments, categories, transactions and transfers, with JWT authentication.
+their payments, recurring bills, categories, transactions and transfers, with JWT authentication.
 
 ## Tech stack
 
@@ -67,7 +67,8 @@ Migrations:
 | V5      | `transactions`                                |
 | V6      | `statement` (drops `account.statement_balance`) |
 | V7      | `loan_payments`, `transactions.loan_payment_id` (loans) |
-| V8      | Seed test user (`test@email.com`)             |
+| V8      | `bills` (recurring monthly bills)             |
+| V9      | Seed test user (`test@email.com`)             |
 
 ### 3. Configuration
 
@@ -261,6 +262,25 @@ by the principal only. `PUT` replaces these transactions.
 The response adds `principal`, `remaining` (`loanAmount` minus the principal of this and all earlier payments, pending
 ones included), `paidPercent` (that principal as a share of `loanAmount`), `transferId`, and `incomplete`: `true` when
 the paying account was deleted since, in which case the payment can only be deleted (`PUT` → `409`).
+
+### Bills
+
+| Method   | Path              | Description |
+|----------|-------------------|-------------|
+| `GET`    | `/api/bills`      | The user's recurring monthly bills, ordered by name |
+| `POST`   | `/api/bills`      | Add a bill |
+| `PUT`    | `/api/bills/{id}` | Replace a bill (`404` if it is gone) |
+| `DELETE` | `/api/bills/{id}` | Delete a bill (always `204`) |
+
+Request body: `name` (required, max 200, trimmed, unique per user ignoring case, else `409`), `dueDay` (required,
+1–31; a day past the end of a month falls on its last day), `expectedAmount` (required, > 0, at most 2 decimals),
+`currency` (required, 3-letter code, stored upper-case) and `accountId` (optional paying account: one of the user's own,
+not a loan, not archived unless the bill already uses it, in the bill's currency, else `400`; `PUT` without it clears
+it). Deleting the paying account keeps the bill without one; changing its currency is a `409` while bills in the old
+currency use it.
+
+The response adds `nextDueDate`: the next due date on or after today (a bill due today is still upcoming), in the
+caller's time zone (`X-Time-Zone` header).
 
 ### Categories
 

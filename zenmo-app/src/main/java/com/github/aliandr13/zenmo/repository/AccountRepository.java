@@ -31,6 +31,14 @@ public interface AccountRepository {
     Optional<Account> findByIdAndUserIdForUpdate(UUID id, UUID userId);
 
     /**
+     * Like {@link #findByIdAndUserId}, but takes a shared row lock ({@code SELECT ... FOR SHARE}) until the surrounding
+     * transaction ends: the account can't be updated (e.g. its currency changed or archived) or deleted meanwhile,
+     * while rows that only reference it (transactions, bills) can still be written. Must be called inside a
+     * transaction.
+     */
+    Optional<Account> findByIdAndUserIdForShare(UUID id, UUID userId);
+
+    /**
      * Saves an account.
      *
      * @throws org.springframework.dao.DuplicateKeyException if the user already has an account with this name and type

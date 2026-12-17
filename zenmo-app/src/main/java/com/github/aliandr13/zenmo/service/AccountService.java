@@ -6,6 +6,7 @@ import com.github.aliandr13.zenmo.account.AccountType;
 import com.github.aliandr13.zenmo.account.dto.AccountPatchRequest;
 import com.github.aliandr13.zenmo.account.dto.AccountRequest;
 import com.github.aliandr13.zenmo.account.dto.AccountResponse;
+import com.github.aliandr13.zenmo.bill.BillRepository;
 import com.github.aliandr13.zenmo.common.ConflictException;
 import com.github.aliandr13.zenmo.common.NotFoundException;
 import com.github.aliandr13.zenmo.loan.LoanPaymentRepository;
@@ -26,6 +27,7 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -48,6 +50,7 @@ public class AccountService {
     private final TransactionRepository transactionRepository;
     private final StatementRepository statementRepository;
     private final LoanPaymentRepository loanPaymentRepository;
+    private final BillRepository billRepository;
     private final AuthFacade authFacade;
     private final Clock clock;
 
@@ -56,11 +59,12 @@ public class AccountService {
      */
     public AccountService(AccountRepository accountRepository, TransactionRepository transactionRepository,
                           StatementRepository statementRepository, LoanPaymentRepository loanPaymentRepository,
-                          AuthFacade authFacade, Clock clock) {
+                          BillRepository billRepository, AuthFacade authFacade, Clock clock) {
         this.accountRepository = accountRepository;
         this.transactionRepository = transactionRepository;
         this.statementRepository = statementRepository;
         this.loanPaymentRepository = loanPaymentRepository;
+        this.billRepository = billRepository;
         this.authFacade = authFacade;
         this.clock = clock;
     }
@@ -141,7 +145,8 @@ public class AccountService {
      * valid as a whole (e.g. switching to CREDIT needs both statement days, given now or already stored); leaving
      * CREDIT clears the days and, unless a new one is given, the credit limit. A LOAN stays a LOAN and no other type
      * becomes one (400). A new loan amount moves the balance by the difference (unless a balance is given too) and
-     * can't be less than the principal already paid.
+     * can't be less than the principal already paid. The currency can't change while bills in another currency are
+     * paid from the account (409).
      *
      * <p>Only the columns whose value really changes are written, in one {@code UPDATE}; a request that changes nothing
      * writes nothing. The row is locked while it is read, so a POSTED transaction that changes the balance at the same
@@ -156,6 +161,13 @@ public class AccountService {
         Account merged = merge(id, existing, request);
         if (merged.getType() == AccountType.LOAN) {
             checkLoanAgainstPayments(user, id, existing, merged);
+        }
+        if (!merged.getCurrency().equalsIgnoreCase(existing.getCurrency())
+                && billRepository.existsByAccountIdWithOtherCurrency(user.userId(), id, merged.getCurrency())) {
+            throw rejected("update", id, new ConflictException(
+                    // Bills store the currency upper-case; the account may hold it as entered.
+                    "Bills paid from this account use " + existing.getCurrency().toUpperCase(Locale.ROOT)
+                            + "; change or unlink them before changing the currency"));
         }
         Map<AccountColumn, Object> changes = changedColumns(existing, merged);
         if (changes.isEmpty()) {

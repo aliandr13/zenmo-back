@@ -175,6 +175,16 @@ class AccountJdbcRepositoryIT {
     }
 
     @Test
+    void findByIdAndUserIdForShare_findsOnlyOwnAccount() {
+        UUID accountId = UUID.randomUUID();
+        repository.save(sampleAccountBuilder(accountId, USER_A).name("Shared").build());
+
+        assertThat(repository.findByIdAndUserIdForShare(accountId, USER_A)).get()
+                .extracting(Account::getName).isEqualTo("Shared");
+        assertThat(repository.findByIdAndUserIdForShare(accountId, USER_B)).isEmpty();
+    }
+
+    @Test
     void updateColumns_changesOnlyTheGivenColumns() {
         UUID accountId = UUID.randomUUID();
         Account saved = sampleAccountBuilder(accountId, USER_A)
