@@ -87,6 +87,40 @@ class BillLockIT {
         });
     }
 
+    @Test
+    void deleteWaitingForALinkedRowHasNotLockedTheBillYet() throws Exception {
+        UUID accountId = UUID.randomUUID();
+        UUID txnId = UUID.randomUUID();
+        jdbcTemplate.update("INSERT INTO account (id, user_id, name, type, currency) VALUES (?, ?, 'Lock', 'CHECKING', "
+                + "'USD')", accountId, userId);
+        jdbcTemplate.update("INSERT INTO transactions (id, user_id, account_id, transaction_date, amount, currency, "
+                + "status, bill_id) VALUES (?, ?, ?, CURRENT_DATE, -5.00, 'USD', 'PENDING', ?)",
+                txnId, userId, accountId, billId);
+
+        transactionTemplate.executeWithoutResult(status -> {
+            // An edit of the linked transaction: its row is locked, then it reads the bill to check the link.
+            jdbcTemplate.queryForList("SELECT id FROM transactions WHERE id = ? FOR UPDATE", UUID.class, txnId);
+            CompletableFuture<Integer> delete = CompletableFuture.supplyAsync(() -> transactionTemplate.execute(s -> {
+                billRepository.lockPaymentsByIdAndUserId(billId, userId); // waits for the edit's row
+                return billRepository.deleteByIdAndUserId(billId, userId);
+            }));
+            waitUntilBlocked();
+
+            // Not blocked (no deadlock): the delete holds nothing on the bill while it waits.
+            assertThat(billRepository.findByIdAndUserIdForShare(billId, userId)).isPresent();
+            assertThat(delete).isNotDone();
+        });
+    }
+
+    /** Gives the statement started on the other connection time to reach its lock wait. */
+    private static void waitUntilBlocked() {
+        try {
+            Thread.sleep(200);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     private static <T> T onOtherConnection(Supplier<T> statement) {
         try {
             // The upper bound only catches a hang; a blocked statement ends after lock_timeout (1s).

@@ -35,6 +35,12 @@ public interface BillRepository {
     Optional<Bill> findByIdAndUserIdForShare(UUID id, UUID userId);
 
     /**
+     * Locks the transactions linked to the bill ({@code SELECT ... FOR UPDATE}, in id order) until the surrounding
+     * transaction ends.
+     */
+    void lockPaymentsByIdAndUserId(UUID id, UUID userId);
+
+    /**
      * Returns whether a transaction linked to the bill has a currency other than {@code currency} (ignoring case).
      */
     boolean existsPaymentWithOtherCurrency(UUID id, UUID userId, String currency);

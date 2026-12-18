@@ -118,8 +118,14 @@ class BillCycleTest {
     }
 
     @Test
-    void billTrackedOnThePreviousDueDateCanBeOverdue() {
-        assertState(state(15, LocalDate.of(2026, 12, 15), "2026-12-16"), BillStatus.OVERDUE, "0", "2026-12-15");
+    void billTrackedOnThePreviousDueDateIsNotOverdue() {
+        // Created on its due day (or tracked from V10 on that day): it may have been paid before.
+        assertState(state(15, LocalDate.of(2026, 12, 15), "2026-12-16"), BillStatus.DUE, "0", "2027-01-15");
+    }
+
+    @Test
+    void billTrackedTheDayBeforeTheDueDateCanBeOverdue() {
+        assertState(state(15, LocalDate.of(2026, 12, 14), "2026-12-16"), BillStatus.OVERDUE, "0", "2026-12-15");
     }
 
     @Test

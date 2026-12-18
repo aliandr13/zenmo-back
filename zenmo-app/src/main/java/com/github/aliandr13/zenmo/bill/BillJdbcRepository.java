@@ -26,6 +26,8 @@ public class BillJdbcRepository implements BillRepository {
     private static final String GET_BY_ID_AND_USER = "SELECT * FROM bills WHERE id = ? AND user_id = ?";
     private static final String GET_BY_ID_AND_USER_FOR_UPDATE = GET_BY_ID_AND_USER + " FOR NO KEY UPDATE";
     private static final String GET_BY_ID_AND_USER_FOR_SHARE = GET_BY_ID_AND_USER + " FOR SHARE";
+    private static final String LOCK_PAYMENTS =
+            "SELECT id FROM transactions WHERE bill_id = ? AND user_id = ? ORDER BY id FOR UPDATE";
     private static final String EXISTS_PAYMENT_WITH_OTHER_CURRENCY =
             """
             SELECT EXISTS (SELECT 1 FROM transactions
@@ -94,6 +96,11 @@ public class BillJdbcRepository implements BillRepository {
     @Override
     public Optional<Bill> findByIdAndUserIdForShare(UUID id, UUID userId) {
         return jdbc.query(GET_BY_ID_AND_USER_FOR_SHARE, ROW_MAPPER, id, userId).stream().findFirst();
+    }
+
+    @Override
+    public void lockPaymentsByIdAndUserId(UUID id, UUID userId) {
+        jdbc.queryForList(LOCK_PAYMENTS, UUID.class, id, userId);
     }
 
     @Override

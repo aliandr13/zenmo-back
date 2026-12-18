@@ -23,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DuplicateKeyException;
@@ -32,6 +33,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -137,9 +139,9 @@ class BillServiceTest {
 
     @Test
     void trackedFromIsTheDayInTheClockZone() {
-        // 2026-12-12T00:00Z is still Dec 11 in Chicago: tracked on its Dec 11 due date, so it is overdue.
+        // 2026-12-12T00:00Z is still Dec 11 in Chicago: tracked the day before its Dec 12 due date, so it is overdue.
         UUID id = UUID.randomUUID();
-        given(billRepository.findByUserIdOrderByName(userId)).willReturn(List.of(stored(id, "Gym", 11)));
+        given(billRepository.findByUserIdOrderByName(userId)).willReturn(List.of(stored(id, "Gym", 12)));
         BillService chicago = new BillService(billRepository, accountRepository, authFacade,
                 Clock.fixed(NOW, ZoneId.of("America/Chicago")));
 
@@ -418,6 +420,8 @@ class BillServiceTest {
 
         service.delete(id);
 
-        verify(billRepository).deleteByIdAndUserId(id, userId);
+        InOrder inOrder = inOrder(billRepository);
+        inOrder.verify(billRepository).lockPaymentsByIdAndUserId(id, userId); // before the bill, as a transaction edit
+        inOrder.verify(billRepository).deleteByIdAndUserId(id, userId);
     }
 }

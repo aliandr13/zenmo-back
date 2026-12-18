@@ -54,8 +54,8 @@ public final class BillCycle {
      * no payment came since; else {@link BillStatus#PAID}, with next month's due date, when the current cycle has a
      * payment of its own; else {@link BillStatus#DUE}.
      *
-     * @param trackedFrom the day paid-state tracking started (in the request's zone): a cycle due on or after it can
-     *     be missed
+     * @param trackedFrom the day paid-state tracking started (in the request's zone): a cycle due after it can be
+     *     missed (one due that day may have been paid before the bill was entered or tracked)
      * @param payments the bill's payments dated on or after {@link #paymentsFrom}, oldest first
      */
     public static BillState state(int dueDay, LocalDate trackedFrom, LocalDate today, List<BillPayment> payments) {
@@ -75,7 +75,7 @@ public final class BillCycle {
             if (month.equals(current)) {
                 break;
             }
-            previousMissed = paid.signum() == 0 && !end.isBefore(trackedFrom);
+            previousMissed = paid.signum() == 0 && end.isAfter(trackedFrom);
         }
         if (previousMissed) {
             return new BillState(BillStatus.OVERDUE, BigDecimal.ZERO,

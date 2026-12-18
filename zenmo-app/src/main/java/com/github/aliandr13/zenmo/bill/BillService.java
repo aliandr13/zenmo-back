@@ -131,12 +131,18 @@ public class BillService {
     }
 
     /**
-     * Deletes a bill of the current user. Idempotent: a missing bill (or one of another user) is a no-op.
+     * Deletes a bill of the current user. Idempotent: a missing bill (or one of another user) is a no-op. Its linked
+     * transactions stay, unlinked ({@code ON DELETE SET NULL}).
+     *
+     * <p>The linked transactions are locked before the bill, the order a transaction edit takes (its row, then the
+     * bill {@code FOR SHARE}): deleting the bill first would lock it and then wait for the rows to unlink them, while
+     * an edit holding a row waits for the bill, a deadlock (409 instead of 204).
      */
     @Transactional
     public void delete(UUID id) {
         CurrentUser user = authFacade.currentUser();
         log.info("Bill delete requested: id={}", id);
+        billRepository.lockPaymentsByIdAndUserId(id, user.userId());
         int deleted = billRepository.deleteByIdAndUserId(id, user.userId());
         log.info("Bill delete done: id={}, deleted={}", id, deleted);
     }
