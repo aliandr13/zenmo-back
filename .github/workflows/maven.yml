@@ -99,7 +99,6 @@ jobs:
     permissions:
       contents: write # create the GitHub Release
       packages: write
-      actions: write # BuildKit GHA cache (cache-to type=gha)
 
     steps:
       - uses: actions/checkout@v7
@@ -136,6 +135,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # No BuildKit GHA cache: a tag run's cache is scoped to that tag, so the next release could never read it
+      # (and mode=max would fill the repo's 10 GB cache limit, evicting the Maven/npm caches). Releases are rare.
       - name: Build and push API image
         uses: docker/build-push-action@v7
         with:
@@ -145,8 +146,6 @@ jobs:
           provenance: false # one GHCR version per push (no attestation manifests), see cleanup job
           tags: ${{ steps.api-meta.outputs.tags }}
           labels: ${{ steps.api-meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
 
       - name: Build and push migrate image
         uses: docker/build-push-action@v7
@@ -157,8 +156,6 @@ jobs:
           provenance: false # one GHCR version per push (no attestation manifests), see cleanup job
           tags: ${{ steps.migrate-meta.outputs.tags }}
           labels: ${{ steps.migrate-meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
 
       # Skipped when the tag came from a Release made in the UI (it exists already).
       - name: Create the GitHub Release
