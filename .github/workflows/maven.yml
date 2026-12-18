@@ -1,6 +1,8 @@
-# Maven build/test on every push to main and on every PR (any base branch, so stacked PRs are built too);
-# Docker images publish to GHCR only after a successful build on main (same workflow run, sequential jobs). After publishing, old image versions
-# are pruned so only the 5 latest of each package remain.
+# Maven build/test on every push to main and on every PR (any base branch, so stacked PRs are built too).
+# Docker images publish to GHCR only for a version tag vX.Y.Z (#44; pushed by hand or by creating a GitHub Release):
+# release-check (tag on main, tag = <revision>) and a successful build of the tagged commit come first (same workflow
+# run, sequential jobs). Images are tagged X.Y.Z and latest, the GitHub Release is created when missing, then old
+# image versions are pruned so only the 5 latest of each package remain.
 
 # This workflow uses actions that are not certified by GitHub.
 # They are provided by a third-party and are governed by separate terms of service,
@@ -11,11 +13,12 @@ name: Java CI with Maven
 on:
   push:
     branches: [ "main" ]
+    tags: [ "v*.*.*" ]
   pull_request:
 
 concurrency:
   group: zenmo-ci-${{ github.workflow }}-${{ github.ref }}
-  # Cancel superseded PR runs only: cancelling a main run could stop publish between the API and migrate image pushes.
+  # Cancel superseded PR runs only: cancelling a release run could stop publish between the two image pushes.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -48,6 +51,39 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  release-check:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      latest: ${{ steps.newest.outputs.latest }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # full history, so origin/main is there for the ancestry check
+
+      # Tag filters can't name a branch: a tag on a feature branch would publish too.
+      - name: Tagged commit is on main
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+            || { echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on main"; exit 1; }
+
+      - name: Tag matches the version in pom.xml
+        run: |
+          revision=$(sed -nE 's|.*<revision>(.+)</revision>.*|\1|p' pom.xml)
+          test "v$revision" = "$GITHUB_REF_NAME" \
+            || { echo "::error file=pom.xml::tag $GITHUB_REF_NAME != v$revision (<revision>)"; exit 1; }
+
+      # latest only for the highest vX.Y.Z tag, so re-running an older release can't move latest backwards.
+      - name: Is this the newest release
+        id: newest
+        run: |
+          newest=$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          echo "latest=$([ "$newest" = "$GITHUB_REF_NAME" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "newest tag: $newest"
+
   dependency-graph:
     needs: build
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -67,19 +103,40 @@ jobs:
         uses: advanced-security/maven-dependency-submission-action@v6.0.1
 
   publish:
-    needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [ build, release-check ]
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write # create the GitHub Release
       packages: write
-      actions: write # BuildKit GHA cache (cache-to type=gha)
 
     steps:
       - uses: actions/checkout@v7
 
       - name: Lowercase image owner
         run: echo "OWNER_LC=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+
+      # vX.Y.Z → X.Y.Z, and latest when release-check found it the newest tag (no X.Y: a rebuilt old release would
+      # move it back)
+      - name: API image tags
+        id: api-meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ env.OWNER_LC }}/zenmo-back
+          tags: |
+            type=semver,pattern={{version}}
+            type=raw,value=latest,enable=${{ needs.release-check.outputs.latest }}
+          flavor: latest=false
+
+      - name: Migrate image tags
+        id: migrate-meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ env.OWNER_LC }}/zenmo-migrate
+          tags: |
+            type=semver,pattern={{version}}
+            type=raw,value=latest,enable=${{ needs.release-check.outputs.latest }}
+          flavor: latest=false
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -91,19 +148,10 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push API image
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: zenmo-app/Dockerfile
-          push: true
-          provenance: false # one GHCR version per push (no attestation manifests), see cleanup job
-          tags: |
-            ghcr.io/${{ env.OWNER_LC }}/zenmo-back:${{ github.sha }}
-            ghcr.io/${{ env.OWNER_LC }}/zenmo-back:latest
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
+      # No BuildKit GHA cache: a tag run's cache is scoped to that tag, so the next release could never read it
+      # (and mode=max would fill the repo's 10 GB cache limit, evicting the Maven/npm caches). Releases are rare.
+      # Migrate first: if the run fails between the pushes, :latest pairs new migrations with the old API (the normal
+      # state during any deploy), never the new API with the old schema.
       - name: Build and push migrate image
         uses: docker/build-push-action@v7
         with:
@@ -111,11 +159,27 @@ jobs:
           file: zenmo-migrate/Dockerfile
           push: true
           provenance: false # one GHCR version per push (no attestation manifests), see cleanup job
-          tags: |
-            ghcr.io/${{ env.OWNER_LC }}/zenmo-migrate:${{ github.sha }}
-            ghcr.io/${{ env.OWNER_LC }}/zenmo-migrate:latest
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          tags: ${{ steps.migrate-meta.outputs.tags }}
+          labels: ${{ steps.migrate-meta.outputs.labels }}
+
+      - name: Build and push API image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: zenmo-app/Dockerfile
+          push: true
+          provenance: false # one GHCR version per push (no attestation manifests), see cleanup job
+          tags: ${{ steps.api-meta.outputs.tags }}
+          labels: ${{ steps.api-meta.outputs.labels }}
+
+      # Skipped when the tag came from a Release made in the UI (it exists already).
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "$GITHUB_REF_NAME" \
+                 --latest=${{ needs.release-check.outputs.latest }}
 
   cleanup:
     needs: publish

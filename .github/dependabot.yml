@@ -39,7 +39,7 @@ updates:
       docker:
         patterns: ['*']
 
-  # docker-compose.yml: postgres:18 only (our own ghcr.io/aliandr13/* images are :latest, built by CI)
+  # docker-compose.yml: postgres:18 only (our own ghcr.io/aliandr13/* images are released by tag, #44)
   - package-ecosystem: docker-compose
     directory: /
     schedule:

@@ -11,6 +11,8 @@
 # The API is not published on the host; reach it only via the UI proxy or `docker compose exec api …`.
 # API file logs: host dir `API_LOGS_PATH` (default ./logs/api) → container /app/logs. Override: API_LOGS_PATH=/var/log/zenmo docker compose up -d
 # API JVM: JAVA_TOOL_OPTIONS mirrors zenmo-back/start-app.sh (JAVA_OPTS + SPRING_OPTS).
+# Image versions: ZENMO_BACK_VERSION (API + migrate) and ZENMO_UI_VERSION pin a release, e.g. 0.0.21 (default latest =
+# the newest release). Roll back by setting the older one and running `docker compose up -d` (migrations stay applied).
 
 name: zenmo
 
@@ -43,7 +45,7 @@ services:
           memory: 600m
 
   migrate:
-    image: ghcr.io/aliandr13/zenmo-migrate:latest
+    image: ghcr.io/aliandr13/zenmo-migrate:${ZENMO_BACK_VERSION:-latest}
     environment:
       ZENMO_DATASOURCE_URL: jdbc:postgresql://postgres:${POSTGRES_PORT}/${POSTGRES_DB}
       ZENMO_DATASOURCE_USERNAME: ${POSTGRES_USER}
@@ -56,7 +58,7 @@ services:
       - internal
 
   api:
-    image: ghcr.io/aliandr13/zenmo-back:latest
+    image: ghcr.io/aliandr13/zenmo-back:${ZENMO_BACK_VERSION:-latest}
     restart: unless-stopped
     environment:
       JAVA_TOOL_OPTIONS: >-
@@ -106,7 +108,7 @@ services:
           memory: 900m
 
   ui:
-    image: ghcr.io/aliandr13/zenmo-ui:latest
+    image: ghcr.io/aliandr13/zenmo-ui:${ZENMO_UI_VERSION:-latest}
     restart: unless-stopped
     environment:
       CADDY_ACME_EMAIL: ${CADDY_ACME_EMAIL}
