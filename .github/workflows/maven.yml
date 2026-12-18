@@ -56,6 +56,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      latest: ${{ steps.newest.outputs.latest }}
 
     steps:
       - uses: actions/checkout@v7
@@ -73,6 +75,14 @@ jobs:
           revision=$(sed -nE 's|.*<revision>(.+)</revision>.*|\1|p' pom.xml)
           test "v$revision" = "$GITHUB_REF_NAME" \
             || { echo "::error file=pom.xml::tag $GITHUB_REF_NAME != v$revision (<revision>)"; exit 1; }
+
+      # latest only for the highest vX.Y.Z tag, so re-running an older release can't move latest backwards.
+      - name: Is this the newest release
+        id: newest
+        run: |
+          newest=$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          echo "latest=$([ "$newest" = "$GITHUB_REF_NAME" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "newest tag: $newest"
 
   dependency-graph:
     needs: build
@@ -106,7 +116,7 @@ jobs:
       - name: Lowercase image owner
         run: echo "OWNER_LC=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
 
-      # vX.Y.Z → X.Y.Z, X.Y and latest (flavor latest=auto: a semver tag push gets latest)
+      # vX.Y.Z → X.Y.Z, X.Y, and latest when release-check found it the newest tag
       - name: API image tags
         id: api-meta
         uses: docker/metadata-action@v6
@@ -115,6 +125,8 @@ jobs:
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ needs.release-check.outputs.latest }}
+          flavor: latest=false
 
       - name: Migrate image tags
         id: migrate-meta
@@ -124,6 +136,8 @@ jobs:
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ needs.release-check.outputs.latest }}
+          flavor: latest=false
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -165,7 +179,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 \
-            || gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "$GITHUB_REF_NAME"
+            || gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "$GITHUB_REF_NAME" \
+                 --latest=${{ needs.release-check.outputs.latest }}
 
   cleanup:
     needs: publish
