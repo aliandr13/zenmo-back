@@ -134,9 +134,9 @@ mvn checkstyle:check                                         # Google Java Style
 CI (`.github/workflows/maven.yml`) builds and tests every pull request and every push to `main`, but publishes the
 `zenmo-back` and `zenmo-migrate` images to GHCR only for a version tag `vX.Y.Z` on a commit on `main` (pushed by hand,
 or created with a GitHub Release, whose target must be `main`: otherwise the Release is left without images). The tag
-must equal `<revision>` in `pom.xml`. The images get the tags `X.Y.Z`, `X.Y` and `latest` (`latest` only for the highest
-tag, so rebuilding an older release doesn't move it back), and the workflow creates the GitHub Release with generated
-notes if it doesn't exist yet. To release, after the version bump is merged:
+must equal `<revision>` in `pom.xml`. The images get the tags `X.Y.Z` and `latest` (`latest` only for the highest tag,
+so rebuilding an older release doesn't move it back), and the workflow creates the GitHub Release with generated notes
+if it doesn't exist yet. To release, after the version bump is merged:
 
 ```bash
 git checkout main && git pull

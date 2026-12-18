@@ -1,7 +1,7 @@
 # Maven build/test on every push to main and on every PR (any base branch, so stacked PRs are built too).
 # Docker images publish to GHCR only for a version tag vX.Y.Z (#44; pushed by hand or by creating a GitHub Release):
 # release-check (tag on main, tag = <revision>) and a successful build of the tagged commit come first (same workflow
-# run, sequential jobs). Images are tagged X.Y.Z, X.Y and latest, the GitHub Release is created when missing, then old
+# run, sequential jobs). Images are tagged X.Y.Z and latest, the GitHub Release is created when missing, then old
 # image versions are pruned so only the 5 latest of each package remain.
 
 # This workflow uses actions that are not certified by GitHub.
@@ -116,7 +116,8 @@ jobs:
       - name: Lowercase image owner
         run: echo "OWNER_LC=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
 
-      # vX.Y.Z → X.Y.Z, X.Y, and latest when release-check found it the newest tag
+      # vX.Y.Z → X.Y.Z, and latest when release-check found it the newest tag (no X.Y: a rebuilt old release would
+      # move it back)
       - name: API image tags
         id: api-meta
         uses: docker/metadata-action@v6
@@ -124,7 +125,6 @@ jobs:
           images: ghcr.io/${{ env.OWNER_LC }}/zenmo-back
           tags: |
             type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable=${{ needs.release-check.outputs.latest }}
           flavor: latest=false
 
@@ -135,7 +135,6 @@ jobs:
           images: ghcr.io/${{ env.OWNER_LC }}/zenmo-migrate
           tags: |
             type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable=${{ needs.release-check.outputs.latest }}
           flavor: latest=false
 
