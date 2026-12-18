@@ -24,9 +24,11 @@ public interface AccountRepository {
     Optional<Account> findByIdAndUserId(UUID id, UUID userId);
 
     /**
-     * Like {@link #findByIdAndUserId}, but locks the row ({@code SELECT ... FOR UPDATE}) until the surrounding
-     * transaction ends, so a concurrent balance change ({@link #adjustBalance}) waits instead of being overwritten.
-     * Must be called inside a transaction.
+     * Like {@link #findByIdAndUserId}, but locks the row ({@code SELECT ... FOR NO KEY UPDATE}) until the surrounding
+     * transaction ends, so a concurrent balance change ({@link #adjustBalance}), account update or delete waits
+     * instead of overwriting what was read. Not {@code FOR UPDATE}: inserting a row that references the account
+     * (a transaction, a transfer leg) takes {@code FOR KEY SHARE} on it and is not blocked, so a lock holder can't
+     * deadlock with a transfer being created on the same accounts (#35). Must be called inside a transaction.
      */
     Optional<Account> findByIdAndUserIdForUpdate(UUID id, UUID userId);
 

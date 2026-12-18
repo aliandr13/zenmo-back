@@ -10,11 +10,13 @@ import java.util.TreeSet;
 import java.util.UUID;
 
 /**
- * Locks accounts ({@code SELECT … FOR UPDATE}) in ascending id order, the order {@link BalanceChanges} adjusts them.
+ * Locks accounts ({@link AccountRepository#findByIdAndUserIdForUpdate}, {@code FOR NO KEY UPDATE}) in ascending id
+ * order, the order {@link BalanceChanges} adjusts them.
  *
  * <p>An edit or delete of rows that hang off accounts (a transaction, a transfer's legs, a loan payment) locks the
  * accounts first and the rows after: deleting an account locks the account and then its rows (the cascade), so locking
- * in the other order could deadlock with it.
+ * in the other order could deadlock with it. The lock doesn't block inserts that reference the account, so a transfer
+ * being created (which inserts its legs before adjusting the balances) can't deadlock with it either.
  */
 public final class AccountLocks {
 
