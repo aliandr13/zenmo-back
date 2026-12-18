@@ -184,7 +184,8 @@ public class TransactionService {
      * ascending id order, then the transaction row: deleting an account locks it before its transactions, so the
      * other order could deadlock. Empty when the transaction is missing.
      *
-     * @throws ConflictException if the transaction moved to another account between the unlocked read and the locks
+     * @throws ConflictException if the transaction moved, between the unlocked read and the locks, to an account that
+     *     is not locked (moving it to {@code newAccountId}, e.g. the same edit by someone else, is fine)
      */
     private Optional<Locked> lock(String operation, CurrentUser user, UUID id, UUID newAccountId) {
         Optional<Transaction> read = transactionRepository.findByIdAndUserId(id, user.userId());
@@ -194,7 +195,8 @@ public class TransactionService {
         UUID accountId = read.get().getAccountId();
         Map<UUID, Account> accounts = AccountLocks.lock(accountRepository, user.userId(), accountId, newAccountId);
         Optional<Transaction> locked = transactionRepository.findByIdAndUserIdForUpdate(id, user.userId());
-        if (locked.isPresent() && !locked.get().getAccountId().equals(accountId)) {
+        if (locked.isPresent() && !locked.get().getAccountId().equals(accountId)
+                && !locked.get().getAccountId().equals(newAccountId)) {
             throw rejected(operation, id, new ConflictException(
                     "This transaction was changed at the same time; please try again"));
         }

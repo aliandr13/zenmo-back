@@ -19,6 +19,7 @@ import com.github.aliandr13.zenmo.utils.UuidUtils;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -170,19 +171,21 @@ public class TransferService {
      * deadlock. No legs when the transfer is missing. A leg that is gone under the lock (its account was deleted
      * meanwhile) needs no lock.
      *
-     * @throws ConflictException if a leg moved to another account between the unlocked read and the locks
+     * @throws ConflictException if a leg moved, between the unlocked read and the locks, to an account that is not
+     *     locked (one already locked, e.g. the request's new account after the same edit by someone else, is fine)
      */
     private Locked lock(String operation, CurrentUser user, UUID id, UUID... newAccountIds) {
         List<Transaction> read = transactionRepository.findByTransferIdAndUserId(id, user.userId());
         if (read.isEmpty()) {
             return new Locked(List.of(), Map.of());
         }
-        Set<UUID> accountIds = accountIds(read);
-        Set<UUID> toLock = new HashSet<>(accountIds);
-        toLock.addAll(List.of(newAccountIds));
+        Set<UUID> toLock = new HashSet<>(accountIds(read));
+        // Arrays.asList, not List.of: AccountLocks skips null ids, List.of would throw.
+        toLock.addAll(Arrays.asList(newAccountIds));
         Map<UUID, Account> accounts = AccountLocks.lock(accountRepository, user.userId(), toLock);
         List<Transaction> legs = transactionRepository.findByTransferIdAndUserIdForUpdate(id, user.userId());
-        if (!accountIds.containsAll(accountIds(legs))) {
+        // An id that was not found is a deleted account, which can't hold a leg any more.
+        if (!toLock.containsAll(accountIds(legs))) {
             throw rejected(operation, id, new ConflictException(
                     "This transfer was changed at the same time; please try again"));
         }

@@ -426,6 +426,24 @@ class TransferServiceTest {
     }
 
     @Test
+    void updateGoesAheadWhenALegMovedToARequestedAccountBeforeTheLock() {
+        UUID savings = new UUID(0, 3);
+        // Someone else moved the transfer from checking -> card to checking -> savings first; savings is locked too.
+        given(transactionRepository.findByTransferIdAndUserId(transferId, userId)).willReturn(List.of(
+                leg(checking, "-100.00", TransactionStatus.POSTED), leg(card, "100.00", TransactionStatus.POSTED)));
+        given(transactionRepository.findByTransferIdAndUserIdForUpdate(transferId, userId)).willReturn(List.of(
+                leg(checking, "-100.00", TransactionStatus.POSTED), leg(savings, "100.00", TransactionStatus.POSTED)));
+        givenAccount(checking, "USD", false);
+        givenAccount(savings, "USD", false);
+        given(transactionRepository.update(any(Transaction.class))).willReturn(1);
+
+        transferService.update(transferId, request(checking, savings, "100.00", TransactionStatus.POSTED));
+
+        verify(transactionRepository, times(2)).update(any(Transaction.class));
+        verify(accountRepository, never()).adjustBalance(any(), any(), any());
+    }
+
+    @Test
     void deleteGoesAheadWhenALegsAccountWasDeletedBeforeTheLock() {
         given(transactionRepository.findByTransferIdAndUserId(transferId, userId)).willReturn(List.of(
                 leg(checking, "-100.00", TransactionStatus.POSTED), leg(card, "100.00", TransactionStatus.POSTED)));

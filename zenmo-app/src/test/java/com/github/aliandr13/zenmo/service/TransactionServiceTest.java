@@ -879,6 +879,28 @@ class TransactionServiceTest {
     }
 
     @Test
+    void updateGoesAheadWhenTheTransactionMovedToTheRequestedAccountBeforeTheLock() {
+        UUID userId = UUID.randomUUID();
+        UUID oldAccountId = UUID.randomUUID();
+        UUID newAccountId = UUID.randomUUID();
+        UUID txnId = UUID.randomUUID();
+        givenUser(userId);
+        // Someone else made the same move first: the row is on the new account, which is locked too.
+        given(transactionRepository.findByIdAndUserId(txnId, userId)).willReturn(
+                Optional.of(txn(txnId, userId, oldAccountId, "-50.00", TransactionStatus.POSTED)));
+        given(transactionRepository.findByIdAndUserIdForUpdate(txnId, userId)).willReturn(
+                Optional.of(txn(txnId, userId, newAccountId, "-50.00", TransactionStatus.POSTED)));
+        givenAccount(newAccountId, userId, AccountType.CHECKING, "USD");
+        given(transactionRepository.update(any(Transaction.class))).willReturn(1);
+
+        transactionService.update(txnId, request(newAccountId, "-80.00", "USD", TransactionStatus.POSTED));
+
+        verify(transactionRepository).update(any(Transaction.class));
+        verify(accountRepository).adjustBalance(newAccountId, userId, new BigDecimal("-30.00"));
+        verify(accountRepository).adjustBalance(any(), any(), any());
+    }
+
+    @Test
     void updateAndDeleteTreatARowGoneBeforeTheLockAsMissing() {
         UUID userId = UUID.randomUUID();
         UUID accountId = UUID.randomUUID();
