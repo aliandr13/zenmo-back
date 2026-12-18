@@ -15,8 +15,10 @@ import com.github.aliandr13.zenmo.utils.UuidUtils;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -99,7 +101,7 @@ public class TransactionService {
     public TransactionResponse create(TransactionRequest request) {
         CurrentUser user = authFacade.currentUser();
         log.info("Transaction create requested: account={}, status={}", request.accountId(), request.status());
-        validate("create", null, request, user);
+        validate("create", null, request, user, id -> accountRepository.findByIdAndUserId(id, user.userId()));
         // Microseconds, as stored (TIMESTAMPTZ), so the response matches a later read.
         Transaction txn = toTransaction(UuidUtils.uuidV7(), user.userId(), request,
                 Instant.now().truncatedTo(ChronoUnit.MICROS));
@@ -120,19 +122,19 @@ public class TransactionService {
      *
      * <p>One leg of a transfer cannot be updated here (409); use the transfer endpoints.
      *
-     * <p>The row is locked while it is read, so two concurrent updates of the same transaction cannot both apply
-     * the same balance change.
+     * <p>The accounts (old and new) are locked first, then the row (see {@link #lock}), so two concurrent updates of
+     * the same transaction cannot both apply the same balance change.
      */
     @Transactional
     public TransactionResponse update(UUID id, TransactionRequest request) {
         CurrentUser user = authFacade.currentUser();
         log.info("Transaction update requested: id={}, account={}, status={}",
                 id, request.accountId(), request.status());
-        Transaction existing = transactionRepository
-                .findByIdAndUserIdForUpdate(id, user.userId())
+        Locked locked = lock("update", user, id, request.accountId())
                 .orElseThrow(() -> rejected("update", id, new NotFoundException("Transaction not found")));
+        Transaction existing = locked.txn();
         rejectTransferLeg("update", existing);
-        validate("update", id, request, user);
+        validate("update", id, request, user, accountId -> Optional.ofNullable(locked.accounts().get(accountId)));
         Transaction updated = toTransaction(id, user.userId(), request, existing.getCreatedAt());
         if (transactionRepository.update(updated) == 0) {
             throw rejected("update", id, new NotFoundException("Transaction not found"));
@@ -150,19 +152,19 @@ public class TransactionService {
      *
      * <p>One leg of a transfer cannot be deleted here (409); use the transfer endpoints.
      *
-     * <p>Deleting a {@link TransactionStatus#POSTED} transaction reverses its effect on the account balance. The row
-     * is locked while it is read, so two concurrent deletes cannot both reverse it.
+     * <p>Deleting a {@link TransactionStatus#POSTED} transaction reverses its effect on the account balance. The
+     * account and then the row are locked while it is read, so two concurrent deletes cannot both reverse it.
      */
     @Transactional
     public void delete(UUID id) {
         CurrentUser user = authFacade.currentUser();
         log.info("Transaction delete requested: id={}", id);
-        Optional<Transaction> found = transactionRepository.findByIdAndUserIdForUpdate(id, user.userId());
+        Optional<Locked> found = lock("delete", user, id, null);
         if (found.isEmpty()) {
             log.info("Transaction delete no-op (not found for user): id={}", id);
             return;
         }
-        Transaction txn = found.get();
+        Transaction txn = found.get().txn();
         rejectTransferLeg("delete", txn);
         if (transactionRepository.deleteByIdAndUserId(id, user.userId()) == 0) {
             log.info("Transaction delete no-op (row gone before delete): id={}", id);
@@ -173,15 +175,43 @@ public class TransactionService {
         log.info("Transaction deleted: id={}, account={}, status={}", id, txn.getAccountId(), txn.getStatus());
     }
 
+    /** A transaction locked together with its accounts (old and new, those found), by id. */
+    private record Locked(Transaction txn, Map<UUID, Account> accounts) {
+    }
+
+    /**
+     * Locks the accounts (the transaction's current account, read without a lock, and {@code newAccountId}) in
+     * ascending id order, then the transaction row: deleting an account locks it before its transactions, so the
+     * other order could deadlock. Empty when the transaction is missing.
+     *
+     * @throws ConflictException if the transaction moved, between the unlocked read and the locks, to an account that
+     *     is not locked (moving it to {@code newAccountId}, e.g. the same edit by someone else, is fine)
+     */
+    private Optional<Locked> lock(String operation, CurrentUser user, UUID id, UUID newAccountId) {
+        Optional<Transaction> read = transactionRepository.findByIdAndUserId(id, user.userId());
+        if (read.isEmpty()) {
+            return Optional.empty();
+        }
+        UUID accountId = read.get().getAccountId();
+        Map<UUID, Account> accounts = AccountLocks.lock(accountRepository, user.userId(), accountId, newAccountId);
+        Optional<Transaction> locked = transactionRepository.findByIdAndUserIdForUpdate(id, user.userId());
+        if (locked.isPresent() && !locked.get().getAccountId().equals(accountId)
+                && !locked.get().getAccountId().equals(newAccountId)) {
+            throw rejected(operation, id, new ConflictException(
+                    "This transaction was changed at the same time; please try again"));
+        }
+        return locked.map(t -> new Locked(t, accounts));
+    }
+
     /**
      * Checks that the account (and the category, if given) exist and belong to the user, that it is not a loan, that
-     * the currency matches
-     * the account, and that a POSTED transaction has a post date that is not before its transaction date.
+     * the currency matches the account, and that a POSTED transaction has a post date that is not before its
+     * transaction date. {@code accounts} looks up an account of the user by id (an update passes the locked ones).
      * Rejections are logged with the operation ({@code create}/{@code update}).
      */
-    private void validate(String operation, UUID txnId, TransactionRequest request, CurrentUser user) {
-        Account account = accountRepository
-                .findByIdAndUserId(request.accountId(), user.userId())
+    private void validate(String operation, UUID txnId, TransactionRequest request, CurrentUser user,
+            Function<UUID, Optional<Account>> accounts) {
+        Account account = accounts.apply(request.accountId())
                 .orElseThrow(() -> rejected(operation, txnId, new NotFoundException("Account not found")));
         if (account.getType() == AccountType.LOAN) {
             // Its balance must follow its loan payments (principal paid, remaining amount).

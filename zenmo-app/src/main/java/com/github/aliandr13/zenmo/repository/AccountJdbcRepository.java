@@ -27,7 +27,7 @@ public class AccountJdbcRepository implements AccountRepository {
     private static final String GET_BY_USER_ID = "SELECT * FROM account WHERE user_id = ? ORDER BY created_at DESC";
     private static final String GET_BY_ID_AND_USER = "SELECT * FROM account WHERE id = ? AND user_id = ?";
     private static final String GET_BY_ID_AND_USER_FOR_UPDATE =
-            "SELECT * FROM account WHERE id = ? AND user_id = ? FOR UPDATE";
+            "SELECT * FROM account WHERE id = ? AND user_id = ? FOR NO KEY UPDATE";
     private static final String GET_BY_ID_AND_USER_FOR_SHARE =
             "SELECT * FROM account WHERE id = ? AND user_id = ? FOR SHARE";
     private static final String DELETE_BY_ID_AND_USER_ID = "DELETE FROM account WHERE id = ? AND user_id = ?";

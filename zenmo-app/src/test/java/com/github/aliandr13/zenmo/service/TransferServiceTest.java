@@ -23,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -30,6 +31,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -245,8 +248,7 @@ class TransferServiceTest {
     void updateAmountAdjustsBothAccountsByDifference() {
         Transaction oldOut = leg(checking, "-100.00", TransactionStatus.POSTED);
         Transaction oldIn = leg(card, "100.00", TransactionStatus.POSTED);
-        given(transactionRepository.findByTransferIdAndUserIdForUpdate(transferId, userId))
-                .willReturn(List.of(oldOut, oldIn));
+        givenLegs(List.of(oldOut, oldIn));
         givenAccount(checking, "USD", false);
         givenAccount(card, "USD", false);
         given(transactionRepository.update(any(Transaction.class))).willReturn(1);
@@ -264,7 +266,7 @@ class TransferServiceTest {
 
     @Test
     void updatePendingToPostedAppliesBalances() {
-        given(transactionRepository.findByTransferIdAndUserIdForUpdate(transferId, userId)).willReturn(List.of(
+        givenLegs(List.of(
                 leg(checking, "-100.00", TransactionStatus.PENDING), leg(card, "100.00", TransactionStatus.PENDING)));
         givenAccount(checking, "USD", false);
         givenAccount(card, "USD", false);
@@ -278,7 +280,7 @@ class TransferServiceTest {
 
     @Test
     void updateAllowsArchivedAccountAlreadyInTransfer() {
-        given(transactionRepository.findByTransferIdAndUserIdForUpdate(transferId, userId)).willReturn(List.of(
+        givenLegs(List.of(
                 leg(checking, "-100.00", TransactionStatus.POSTED), leg(card, "100.00", TransactionStatus.POSTED)));
         givenAccount(checking, "USD", true);
         givenAccount(card, "USD", true);
@@ -292,7 +294,7 @@ class TransferServiceTest {
 
     @Test
     void updateMissingThrowsNotFound() {
-        given(transactionRepository.findByTransferIdAndUserIdForUpdate(transferId, userId)).willReturn(List.of());
+        givenLegs(List.of());
 
         assertThatThrownBy(() -> transferService.update(transferId,
                 request(checking, card, "1.00", TransactionStatus.POSTED)))
@@ -301,8 +303,7 @@ class TransferServiceTest {
 
     @Test
     void updateIncompleteTransferThrowsConflict() {
-        given(transactionRepository.findByTransferIdAndUserIdForUpdate(transferId, userId))
-                .willReturn(List.of(leg(card, "100.00", TransactionStatus.POSTED)));
+        givenLegs(List.of(leg(card, "100.00", TransactionStatus.POSTED)));
 
         assertThatThrownBy(() -> transferService.update(transferId,
                 request(checking, card, "1.00", TransactionStatus.POSTED)))
@@ -312,7 +313,7 @@ class TransferServiceTest {
 
     @Test
     void updateRowGoneThrowsNotFound() {
-        given(transactionRepository.findByTransferIdAndUserIdForUpdate(transferId, userId)).willReturn(List.of(
+        givenLegs(List.of(
                 leg(checking, "-100.00", TransactionStatus.POSTED), leg(card, "100.00", TransactionStatus.POSTED)));
         givenAccount(checking, "USD", false);
         givenAccount(card, "USD", false);
@@ -326,7 +327,7 @@ class TransferServiceTest {
 
     @Test
     void deleteReversesPostedLegs() {
-        given(transactionRepository.findByTransferIdAndUserIdForUpdate(transferId, userId)).willReturn(List.of(
+        givenLegs(List.of(
                 leg(checking, "-100.00", TransactionStatus.POSTED), leg(card, "100.00", TransactionStatus.POSTED)));
 
         transferService.delete(transferId);
@@ -342,8 +343,7 @@ class TransferServiceTest {
         Transaction in = leg(card, "100.00", TransactionStatus.POSTED);
         out.setLoanPaymentId(UUID.randomUUID());
         in.setLoanPaymentId(out.getLoanPaymentId());
-        given(transactionRepository.findByTransferIdAndUserIdForUpdate(transferId, userId))
-                .willReturn(List.of(out, in));
+        givenLegs(List.of(out, in));
 
         assertThatThrownBy(() -> transferService.update(transferId,
                 request(checking, card, "50.00", TransactionStatus.POSTED)))
@@ -360,7 +360,7 @@ class TransferServiceTest {
 
     @Test
     void deleteMissingIsNoOp() {
-        given(transactionRepository.findByTransferIdAndUserIdForUpdate(transferId, userId)).willReturn(List.of());
+        givenLegs(List.of());
 
         transferService.delete(transferId);
 
@@ -368,6 +368,116 @@ class TransferServiceTest {
         verify(accountRepository, never()).adjustBalance(any(), any(), any());
     }
 
+    @Test
+    void updateLocksAccountsInIdOrderBeforeTheLegs() {
+        UUID savings = new UUID(0, 3);
+        givenLegs(List.of(leg(card, "100.00", TransactionStatus.POSTED),
+                leg(savings, "-100.00", TransactionStatus.POSTED)));
+        givenAccount(checking, "USD", false);
+        givenAccount(card, "USD", false);
+        given(transactionRepository.update(any(Transaction.class))).willReturn(1);
+
+        transferService.update(transferId, request(checking, card, "100.00", TransactionStatus.POSTED));
+
+        InOrder inOrder = inOrder(transactionRepository, accountRepository);
+        inOrder.verify(transactionRepository).findByTransferIdAndUserId(transferId, userId);
+        inOrder.verify(accountRepository).findByIdAndUserIdForUpdate(checking, userId);
+        inOrder.verify(accountRepository).findByIdAndUserIdForUpdate(card, userId);
+        inOrder.verify(accountRepository).findByIdAndUserIdForUpdate(savings, userId);
+        inOrder.verify(transactionRepository).findByTransferIdAndUserIdForUpdate(transferId, userId);
+        inOrder.verify(transactionRepository, times(2)).update(any(Transaction.class));
+        verify(accountRepository, never()).findByIdAndUserId(any(), any());
+    }
+
+    @Test
+    void deleteLocksAccountsInIdOrderBeforeTheLegs() {
+        givenLegs(List.of(leg(card, "100.00", TransactionStatus.POSTED),
+                leg(checking, "-100.00", TransactionStatus.POSTED)));
+
+        transferService.delete(transferId);
+
+        InOrder inOrder = inOrder(transactionRepository, accountRepository);
+        inOrder.verify(transactionRepository).findByTransferIdAndUserId(transferId, userId);
+        inOrder.verify(accountRepository).findByIdAndUserIdForUpdate(checking, userId);
+        inOrder.verify(accountRepository).findByIdAndUserIdForUpdate(card, userId);
+        inOrder.verify(transactionRepository).findByTransferIdAndUserIdForUpdate(transferId, userId);
+        inOrder.verify(transactionRepository).deleteByTransferIdAndUserId(transferId, userId);
+    }
+
+    @Test
+    void updateAndDeleteConflictWhenALegMovedBeforeTheLock() {
+        given(transactionRepository.findByTransferIdAndUserId(transferId, userId)).willReturn(List.of(
+                leg(checking, "-100.00", TransactionStatus.POSTED), leg(card, "100.00", TransactionStatus.POSTED)));
+        given(transactionRepository.findByTransferIdAndUserIdForUpdate(transferId, userId)).willReturn(List.of(
+                leg(checking, "-100.00", TransactionStatus.POSTED),
+                leg(new UUID(0, 3), "100.00", TransactionStatus.POSTED)));
+
+        assertThatThrownBy(() -> transferService.update(transferId,
+                request(checking, card, "100.00", TransactionStatus.POSTED)))
+                .isInstanceOf(ConflictException.class)
+                .hasMessage("This transfer was changed at the same time; please try again");
+        assertThatThrownBy(() -> transferService.delete(transferId))
+                .isInstanceOf(ConflictException.class)
+                .hasMessage("This transfer was changed at the same time; please try again");
+
+        verify(transactionRepository, never()).update(any());
+        verify(transactionRepository, never()).deleteByTransferIdAndUserId(any(), any());
+        verify(accountRepository, never()).adjustBalance(any(), any(), any());
+    }
+
+    @Test
+    void updateGoesAheadWhenALegMovedToARequestedAccountBeforeTheLock() {
+        UUID savings = new UUID(0, 3);
+        // Someone else moved the transfer from checking -> card to checking -> savings first; savings is locked too.
+        given(transactionRepository.findByTransferIdAndUserId(transferId, userId)).willReturn(List.of(
+                leg(checking, "-100.00", TransactionStatus.POSTED), leg(card, "100.00", TransactionStatus.POSTED)));
+        given(transactionRepository.findByTransferIdAndUserIdForUpdate(transferId, userId)).willReturn(List.of(
+                leg(checking, "-100.00", TransactionStatus.POSTED), leg(savings, "100.00", TransactionStatus.POSTED)));
+        givenAccount(checking, "USD", false);
+        givenAccount(savings, "USD", false);
+        given(transactionRepository.update(any(Transaction.class))).willReturn(1);
+
+        transferService.update(transferId, request(checking, savings, "100.00", TransactionStatus.POSTED));
+
+        verify(transactionRepository, times(2)).update(any(Transaction.class));
+        verify(accountRepository, never()).adjustBalance(any(), any(), any());
+    }
+
+    @Test
+    void deleteGoesAheadWhenALegsAccountWasDeletedBeforeTheLock() {
+        given(transactionRepository.findByTransferIdAndUserId(transferId, userId)).willReturn(List.of(
+                leg(checking, "-100.00", TransactionStatus.POSTED), leg(card, "100.00", TransactionStatus.POSTED)));
+        given(transactionRepository.findByTransferIdAndUserIdForUpdate(transferId, userId))
+                .willReturn(List.of(leg(card, "100.00", TransactionStatus.POSTED)));
+
+        transferService.delete(transferId);
+
+        verify(transactionRepository).deleteByTransferIdAndUserId(transferId, userId);
+        verify(accountRepository).adjustBalance(card, userId, new BigDecimal("-100.00"));
+        verify(accountRepository).adjustBalance(any(), any(), any());
+    }
+
+    @Test
+    void updateOfATransferGoneBeforeTheLockThrowsNotFound() {
+        given(transactionRepository.findByTransferIdAndUserId(transferId, userId)).willReturn(List.of(
+                leg(checking, "-100.00", TransactionStatus.POSTED), leg(card, "100.00", TransactionStatus.POSTED)));
+
+        assertThatThrownBy(() -> transferService.update(transferId,
+                request(checking, card, "1.00", TransactionStatus.POSTED)))
+                .isInstanceOf(NotFoundException.class)
+                .hasMessage("Transfer not found");
+        verify(transactionRepository, never()).update(any());
+    }
+
+    /** The unlocked read and, when the transfer is found, the locked one return {@code legs}. */
+    private void givenLegs(List<Transaction> legs) {
+        given(transactionRepository.findByTransferIdAndUserId(transferId, userId)).willReturn(legs);
+        if (!legs.isEmpty()) {
+            given(transactionRepository.findByTransferIdAndUserIdForUpdate(transferId, userId)).willReturn(legs);
+        }
+    }
+
+    /** Create reads the account without a lock, update and delete lock it. */
     private void givenAccount(UUID accountId, String currency, boolean archived) {
         Account account = Account.builder()
                 .id(accountId)
@@ -379,7 +489,9 @@ class TransferServiceTest {
                 .archived(archived)
                 .createdAt(Instant.now())
                 .build();
-        given(accountRepository.findByIdAndUserId(accountId, userId)).willReturn(Optional.of(account));
+        lenient().when(accountRepository.findByIdAndUserId(accountId, userId)).thenReturn(Optional.of(account));
+        lenient().when(accountRepository.findByIdAndUserIdForUpdate(accountId, userId))
+                .thenReturn(Optional.of(account));
     }
 
     private static TransferRequest request(UUID from, UUID to, String amount, TransactionStatus status) {
