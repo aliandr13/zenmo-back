@@ -7,6 +7,7 @@ import com.github.aliandr13.zenmo.common.NotFoundException;
 import com.github.aliandr13.zenmo.repository.AccountRepository;
 import com.github.aliandr13.zenmo.security.AuthFacade;
 import com.github.aliandr13.zenmo.security.CurrentUser;
+import com.github.aliandr13.zenmo.transaction.AccountLocks;
 import com.github.aliandr13.zenmo.transaction.BalanceChanges;
 import com.github.aliandr13.zenmo.transaction.Transaction;
 import com.github.aliandr13.zenmo.transaction.TransactionRepository;
@@ -18,9 +19,14 @@ import com.github.aliandr13.zenmo.utils.UuidUtils;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -75,7 +81,8 @@ public class TransferService {
         CurrentUser user = authFacade.currentUser();
         log.info("Transfer create requested: from={}, to={}, status={}",
                 request.fromAccountId(), request.toAccountId(), request.status());
-        String currency = validate("create", null, request, user, Set.of());
+        String currency = validate("create", null, request, Set.of(),
+                id -> accountRepository.findByIdAndUserId(id, user.userId()));
         UUID transferId = UuidUtils.uuidV7();
         // Microseconds, as stored (TIMESTAMPTZ), so the response matches a later read.
         Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
@@ -93,7 +100,8 @@ public class TransferService {
 
     /**
      * Updates a transfer of the current user: the balance effect of the old version is reversed and the effect of
-     * the new one applied (status, amount and account changes). Both legs are locked while they are read.
+     * the new one applied (status, amount and account changes). The accounts (old and new) and then both legs are
+     * locked while they are read (see {@link #lock}).
      *
      * <p>A transfer that lost a leg (its account was deleted) cannot be updated (409); it can still be deleted.
      */
@@ -102,7 +110,8 @@ public class TransferService {
         CurrentUser user = authFacade.currentUser();
         log.info("Transfer update requested: id={}, from={}, to={}, status={}",
                 id, request.fromAccountId(), request.toAccountId(), request.status());
-        List<Transaction> legs = transactionRepository.findByTransferIdAndUserIdForUpdate(id, user.userId());
+        Locked locked = lock("update", user, id, request.fromAccountId(), request.toAccountId());
+        List<Transaction> legs = locked.legs();
         if (legs.isEmpty()) {
             throw rejected("update", id, new NotFoundException("Transfer not found"));
         }
@@ -113,7 +122,8 @@ public class TransferService {
         }
         Transaction oldOut = legs.stream().filter(t -> t.getAmount().signum() < 0).findFirst().orElseThrow();
         Transaction oldIn = legs.stream().filter(t -> t.getAmount().signum() > 0).findFirst().orElseThrow();
-        String currency = validate("update", id, request, user, Set.of(oldOut.getAccountId(), oldIn.getAccountId()));
+        String currency = validate("update", id, request, Set.of(oldOut.getAccountId(), oldIn.getAccountId()),
+                accountId -> Optional.ofNullable(locked.accounts().get(accountId)));
         Transaction out = leg(oldOut.getId(), id, user.userId(), request.fromAccountId(),
                 request.amount().negate(), currency, request, oldOut.getCreatedAt());
         Transaction in = leg(oldIn.getId(), id, user.userId(), request.toAccountId(),
@@ -137,7 +147,7 @@ public class TransferService {
     public void delete(UUID id) {
         CurrentUser user = authFacade.currentUser();
         log.info("Transfer delete requested: id={}", id);
-        List<Transaction> legs = transactionRepository.findByTransferIdAndUserIdForUpdate(id, user.userId());
+        List<Transaction> legs = lock("delete", user, id).legs();
         if (legs.isEmpty()) {
             log.info("Transfer delete no-op (not found for user): id={}", id);
             return;
@@ -150,19 +160,53 @@ public class TransferService {
         log.info("Transfer deleted: id={}, legs={}, status={}", id, legs.size(), legs.getFirst().getStatus());
     }
 
+    /** The legs of a transfer locked together with their accounts (old and new, those found), by id. */
+    private record Locked(List<Transaction> legs, Map<UUID, Account> accounts) {
+    }
+
+    /**
+     * Locks the accounts (those of the transfer's legs, read without a lock, and {@code newAccountIds}) in ascending
+     * id order, then the legs: deleting an account locks it before its transactions, so the other order could
+     * deadlock. No legs when the transfer is missing. A leg that is gone under the lock (its account was deleted
+     * meanwhile) needs no lock.
+     *
+     * @throws ConflictException if a leg moved to another account between the unlocked read and the locks
+     */
+    private Locked lock(String operation, CurrentUser user, UUID id, UUID... newAccountIds) {
+        List<Transaction> read = transactionRepository.findByTransferIdAndUserId(id, user.userId());
+        if (read.isEmpty()) {
+            return new Locked(List.of(), Map.of());
+        }
+        Set<UUID> accountIds = accountIds(read);
+        Set<UUID> toLock = new HashSet<>(accountIds);
+        toLock.addAll(List.of(newAccountIds));
+        Map<UUID, Account> accounts = AccountLocks.lock(accountRepository, user.userId(), toLock);
+        List<Transaction> legs = transactionRepository.findByTransferIdAndUserIdForUpdate(id, user.userId());
+        if (!accountIds.containsAll(accountIds(legs))) {
+            throw rejected(operation, id, new ConflictException(
+                    "This transfer was changed at the same time; please try again"));
+        }
+        return new Locked(legs, accounts);
+    }
+
+    private static Set<UUID> accountIds(List<Transaction> legs) {
+        return legs.stream().map(Transaction::getAccountId).collect(Collectors.toSet());
+    }
+
     /**
      * Checks the accounts (different, both the user's, not loans, not archived unless already used by this transfer,
-     * same currency) and the post date rules. Returns the currency of the transfer.
+     * same currency) and the post date rules. Returns the currency of the transfer. {@code accounts} looks up an
+     * account of the user by id (an update passes the locked ones).
      */
-    private String validate(String operation, UUID transferId, TransferRequest request, CurrentUser user,
-            Set<UUID> currentAccountIds) {
+    private String validate(String operation, UUID transferId, TransferRequest request,
+            Set<UUID> currentAccountIds, Function<UUID, Optional<Account>> accounts) {
         if (request.fromAccountId().equals(request.toAccountId())) {
             throw rejected(operation, transferId,
                     new IllegalArgumentException("Cannot transfer to the same account"));
         }
-        Account from = accountRepository.findByIdAndUserId(request.fromAccountId(), user.userId())
+        Account from = accounts.apply(request.fromAccountId())
                 .orElseThrow(() -> rejected(operation, transferId, new NotFoundException("Source account not found")));
-        Account to = accountRepository.findByIdAndUserId(request.toAccountId(), user.userId())
+        Account to = accounts.apply(request.toAccountId())
                 .orElseThrow(() -> rejected(operation, transferId,
                         new NotFoundException("Destination account not found")));
         if (from.getType() == AccountType.LOAN || to.getType() == AccountType.LOAN) {

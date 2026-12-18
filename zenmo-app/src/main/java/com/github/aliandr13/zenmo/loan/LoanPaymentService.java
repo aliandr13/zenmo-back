@@ -10,6 +10,7 @@ import com.github.aliandr13.zenmo.repository.AccountRepository;
 import com.github.aliandr13.zenmo.repository.CategoryRepository;
 import com.github.aliandr13.zenmo.security.AuthFacade;
 import com.github.aliandr13.zenmo.security.CurrentUser;
+import com.github.aliandr13.zenmo.transaction.AccountLocks;
 import com.github.aliandr13.zenmo.transaction.BalanceChanges;
 import com.github.aliandr13.zenmo.transaction.Transaction;
 import com.github.aliandr13.zenmo.transaction.TransactionRepository;
@@ -20,13 +21,10 @@ import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.SortedSet;
-import java.util.TreeSet;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -99,7 +97,8 @@ public class LoanPaymentService {
         CurrentUser user = authFacade.currentUser();
         log.info("Loan payment create requested: account={}, from={}, status={}",
                 accountId, request.fromAccountId(), request.status());
-        Map<UUID, Account> accounts = lockAccounts(user, accountId, request.fromAccountId(), null);
+        Map<UUID, Account> accounts = AccountLocks.lock(accountRepository, user.userId(), accountId,
+                request.fromAccountId());
         Account loan = loanOf("create", null, accounts, accountId);
         if (loan.isArchived()) {
             throw rejected("create", null, new IllegalArgumentException("Cannot add a payment to an archived loan"));
@@ -211,7 +210,7 @@ public class LoanPaymentService {
     private Optional<Locked> lockPayment(String operation, CurrentUser user, UUID accountId, UUID id,
                                          UUID newFrom) {
         UUID from = fromAccount(transactionRepository.findByLoanPaymentIdAndUserId(id, user.userId()));
-        Map<UUID, Account> accounts = lockAccounts(user, accountId, newFrom, from);
+        Map<UUID, Account> accounts = AccountLocks.lock(accountRepository, user.userId(), accountId, newFrom, from);
         Optional<LoanPayment> payment = loanPaymentRepository.findByIdAndUserIdForUpdate(id, user.userId())
                 .filter(p -> p.getAccountId().equals(accountId));
         if (payment.isEmpty()) {
@@ -233,23 +232,6 @@ public class LoanPaymentService {
                 .filter(r -> r.id().equals(id))
                 .findFirst()
                 .orElseThrow(() -> new NotFoundException(PAYMENT_NOT_FOUND));
-    }
-
-    /**
-     * Locks the given accounts of the user ({@code null}s skipped) in ascending id order and returns those found.
-     */
-    private Map<UUID, Account> lockAccounts(CurrentUser user, UUID... ids) {
-        SortedSet<UUID> sorted = new TreeSet<>();
-        for (UUID id : ids) {
-            if (id != null) {
-                sorted.add(id);
-            }
-        }
-        Map<UUID, Account> accounts = new HashMap<>();
-        for (UUID id : sorted) {
-            accountRepository.findByIdAndUserIdForUpdate(id, user.userId()).ifPresent(a -> accounts.put(id, a));
-        }
-        return accounts;
     }
 
     private static Account loanOf(String operation, UUID id, Map<UUID, Account> accounts, UUID accountId) {

@@ -40,6 +40,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -291,7 +292,7 @@ class TransactionServiceTest {
         UUID txnId = UUID.randomUUID();
         givenUser(userId);
         givenAccount(accountId, userId, AccountType.LOAN, "USD");
-        given(transactionRepository.findByIdAndUserIdForUpdate(txnId, userId)).willReturn(
+        givenTxn(txnId, userId,
                 Optional.of(txn(txnId, userId, UUID.randomUUID(), "-5.00", TransactionStatus.POSTED)));
 
         assertThatThrownBy(() -> transactionService.create(
@@ -400,7 +401,7 @@ class TransactionServiceTest {
         UUID accountId = UUID.randomUUID();
         UUID txnId = UUID.randomUUID();
         givenUser(userId);
-        given(transactionRepository.findByIdAndUserIdForUpdate(txnId, userId)).willReturn(Optional.of(
+        givenTxn(txnId, userId, Optional.of(
                 txn(txnId, userId, accountId, "-50.00", TransactionStatus.PENDING)));
         givenAccount(accountId, userId, AccountType.CHECKING, "USD");
 
@@ -479,7 +480,7 @@ class TransactionServiceTest {
         UUID categoryId = UUID.randomUUID();
         UUID txnId = UUID.randomUUID();
         givenUser(userId);
-        given(transactionRepository.findByIdAndUserIdForUpdate(txnId, userId)).willReturn(Optional.of(
+        givenTxn(txnId, userId, Optional.of(
                 txn(txnId, userId, accountId, "-50.00", TransactionStatus.PENDING)));
         givenAccount(accountId, userId, AccountType.CHECKING, "USD");
         given(categoryRepository.existsByIdAndUserId(categoryId, userId)).willReturn(false);
@@ -500,7 +501,7 @@ class TransactionServiceTest {
         LocalDate postDate = LocalDate.of(2026, 11, 2);
         Transaction existing = txn(txnId, userId, accountId, "-50.00", TransactionStatus.PENDING);
         givenUser(userId);
-        given(transactionRepository.findByIdAndUserIdForUpdate(txnId, userId)).willReturn(Optional.of(existing));
+        givenTxn(txnId, userId, Optional.of(existing));
         givenAccount(accountId, userId, AccountType.CHECKING, "USD");
         given(transactionRepository.update(any(Transaction.class))).willReturn(1);
 
@@ -523,7 +524,7 @@ class TransactionServiceTest {
         UUID accountId = UUID.randomUUID();
         UUID txnId = UUID.randomUUID();
         givenUser(userId);
-        given(transactionRepository.findByIdAndUserIdForUpdate(txnId, userId)).willReturn(Optional.of(
+        givenTxn(txnId, userId, Optional.of(
                 txn(txnId, userId, accountId, "-50.00", TransactionStatus.POSTED)));
         givenAccount(accountId, userId, AccountType.CHECKING, "USD");
         given(transactionRepository.update(any(Transaction.class))).willReturn(1);
@@ -542,7 +543,7 @@ class TransactionServiceTest {
         UUID accountId = UUID.randomUUID();
         UUID txnId = UUID.randomUUID();
         givenUser(userId);
-        given(transactionRepository.findByIdAndUserIdForUpdate(txnId, userId)).willReturn(Optional.of(
+        givenTxn(txnId, userId, Optional.of(
                 txn(txnId, userId, accountId, "-50.00", TransactionStatus.POSTED)));
         givenAccount(accountId, userId, AccountType.CHECKING, "USD");
         given(transactionRepository.update(any(Transaction.class))).willReturn(1);
@@ -560,7 +561,7 @@ class TransactionServiceTest {
         UUID accountId = UUID.randomUUID();
         UUID txnId = UUID.randomUUID();
         givenUser(userId);
-        given(transactionRepository.findByIdAndUserIdForUpdate(txnId, userId)).willReturn(Optional.of(
+        givenTxn(txnId, userId, Optional.of(
                 txn(txnId, userId, accountId, "-50.00", TransactionStatus.POSTED)));
         givenAccount(accountId, userId, AccountType.CHECKING, "USD");
         given(transactionRepository.update(any(Transaction.class))).willReturn(1);
@@ -578,7 +579,7 @@ class TransactionServiceTest {
         givenUser(userId);
         Transaction leg = txn(txnId, userId, accountId, "-50.00", TransactionStatus.POSTED);
         leg.setTransferId(UUID.randomUUID());
-        given(transactionRepository.findByIdAndUserIdForUpdate(txnId, userId)).willReturn(Optional.of(leg));
+        givenTxn(txnId, userId, Optional.of(leg));
 
         assertThatThrownBy(() -> transactionService.update(
                 txnId, request(accountId, "-80.00", "USD", TransactionStatus.POSTED)))
@@ -597,7 +598,7 @@ class TransactionServiceTest {
         givenUser(userId);
         Transaction part = txn(txnId, userId, accountId, "-50.00", TransactionStatus.POSTED);
         part.setLoanPaymentId(UUID.randomUUID());
-        given(transactionRepository.findByIdAndUserIdForUpdate(txnId, userId)).willReturn(Optional.of(part));
+        givenTxn(txnId, userId, Optional.of(part));
 
         assertThatThrownBy(() -> transactionService.update(
                 txnId, request(accountId, "-80.00", "USD", TransactionStatus.POSTED)))
@@ -619,7 +620,7 @@ class TransactionServiceTest {
         givenUser(userId);
         Transaction leg = txn(txnId, userId, UUID.randomUUID(), "50.00", TransactionStatus.POSTED);
         leg.setTransferId(UUID.randomUUID());
-        given(transactionRepository.findByIdAndUserIdForUpdate(txnId, userId)).willReturn(Optional.of(leg));
+        givenTxn(txnId, userId, Optional.of(leg));
 
         assertThatThrownBy(() -> transactionService.delete(txnId))
                 .isInstanceOf(ConflictException.class);
@@ -635,7 +636,7 @@ class TransactionServiceTest {
         UUID newAccountId = UUID.randomUUID();
         UUID txnId = UUID.randomUUID();
         givenUser(userId);
-        given(transactionRepository.findByIdAndUserIdForUpdate(txnId, userId)).willReturn(Optional.of(
+        givenTxn(txnId, userId, Optional.of(
                 txn(txnId, userId, oldAccountId, "-50.00", TransactionStatus.POSTED)));
         givenAccount(newAccountId, userId, AccountType.CHECKING, "USD");
         given(transactionRepository.update(any(Transaction.class))).willReturn(1);
@@ -652,7 +653,7 @@ class TransactionServiceTest {
         UUID accountId = UUID.randomUUID();
         UUID txnId = UUID.randomUUID();
         givenUser(userId);
-        given(transactionRepository.findByIdAndUserIdForUpdate(txnId, userId)).willReturn(Optional.of(
+        givenTxn(txnId, userId, Optional.of(
                 txn(txnId, userId, accountId, "-50.00", TransactionStatus.PENDING)));
         givenAccount(accountId, userId, AccountType.CHECKING, "USD");
         given(transactionRepository.update(any(Transaction.class))).willReturn(1);
@@ -668,7 +669,7 @@ class TransactionServiceTest {
         UUID userId = UUID.randomUUID();
         UUID txnId = UUID.randomUUID();
         givenUser(userId);
-        given(transactionRepository.findByIdAndUserIdForUpdate(txnId, userId)).willReturn(Optional.empty());
+        givenTxn(txnId, userId, Optional.empty());
 
         assertThatThrownBy(() -> transactionService.update(txnId,
                 request(UUID.randomUUID(), "-5.00", "USD", TransactionStatus.POSTED)))
@@ -684,9 +685,8 @@ class TransactionServiceTest {
         UUID accountId = UUID.randomUUID();
         UUID txnId = UUID.randomUUID();
         givenUser(userId);
-        given(transactionRepository.findByIdAndUserIdForUpdate(txnId, userId)).willReturn(Optional.of(
+        givenTxn(txnId, userId, Optional.of(
                 txn(txnId, userId, UUID.randomUUID(), "-50.00", TransactionStatus.POSTED)));
-        given(accountRepository.findByIdAndUserId(accountId, userId)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> transactionService.update(txnId,
                 request(accountId, "-5.00", "USD", TransactionStatus.POSTED)))
@@ -702,7 +702,7 @@ class TransactionServiceTest {
         UUID accountId = UUID.randomUUID();
         UUID txnId = UUID.randomUUID();
         givenUser(userId);
-        given(transactionRepository.findByIdAndUserIdForUpdate(txnId, userId)).willReturn(Optional.of(
+        givenTxn(txnId, userId, Optional.of(
                 txn(txnId, userId, accountId, "-50.00", TransactionStatus.PENDING)));
         givenAccount(accountId, userId, AccountType.CHECKING, "USD");
 
@@ -720,7 +720,7 @@ class TransactionServiceTest {
         UUID accountId = UUID.randomUUID();
         UUID txnId = UUID.randomUUID();
         givenUser(userId);
-        given(transactionRepository.findByIdAndUserIdForUpdate(txnId, userId)).willReturn(Optional.of(
+        givenTxn(txnId, userId, Optional.of(
                 txn(txnId, userId, accountId, "-50.00", TransactionStatus.PENDING)));
         givenAccount(accountId, userId, AccountType.CHECKING, "USD");
 
@@ -738,7 +738,7 @@ class TransactionServiceTest {
         UUID accountId = UUID.randomUUID();
         UUID txnId = UUID.randomUUID();
         givenUser(userId);
-        given(transactionRepository.findByIdAndUserIdForUpdate(txnId, userId)).willReturn(Optional.of(
+        givenTxn(txnId, userId, Optional.of(
                 txn(txnId, userId, accountId, "-50.00", TransactionStatus.POSTED)));
         givenAccount(accountId, userId, AccountType.CHECKING, "USD");
         given(transactionRepository.update(any(Transaction.class))).willReturn(0);
@@ -755,7 +755,7 @@ class TransactionServiceTest {
         UUID userId = UUID.randomUUID();
         UUID txnId = UUID.randomUUID();
         givenUser(userId);
-        given(transactionRepository.findByIdAndUserIdForUpdate(txnId, userId)).willReturn(Optional.of(
+        givenTxn(txnId, userId, Optional.of(
                 txn(txnId, userId, UUID.randomUUID(), "-50.00", TransactionStatus.POSTED)));
         given(transactionRepository.deleteByIdAndUserId(txnId, userId)).willReturn(0);
 
@@ -770,7 +770,7 @@ class TransactionServiceTest {
         UUID accountId = UUID.randomUUID();
         UUID txnId = UUID.randomUUID();
         givenUser(userId);
-        given(transactionRepository.findByIdAndUserIdForUpdate(txnId, userId)).willReturn(Optional.of(
+        givenTxn(txnId, userId, Optional.of(
                 txn(txnId, userId, accountId, "-50.00", TransactionStatus.POSTED)));
         given(transactionRepository.deleteByIdAndUserId(txnId, userId)).willReturn(1);
 
@@ -785,7 +785,7 @@ class TransactionServiceTest {
         UUID userId = UUID.randomUUID();
         UUID txnId = UUID.randomUUID();
         givenUser(userId);
-        given(transactionRepository.findByIdAndUserIdForUpdate(txnId, userId)).willReturn(Optional.of(
+        givenTxn(txnId, userId, Optional.of(
                 txn(txnId, userId, UUID.randomUUID(), "-50.00", TransactionStatus.PENDING)));
         given(transactionRepository.deleteByIdAndUserId(txnId, userId)).willReturn(1);
 
@@ -800,7 +800,7 @@ class TransactionServiceTest {
         UUID userId = UUID.randomUUID();
         UUID txnId = UUID.randomUUID();
         givenUser(userId);
-        given(transactionRepository.findByIdAndUserIdForUpdate(txnId, userId)).willReturn(Optional.empty());
+        givenTxn(txnId, userId, Optional.empty());
 
         transactionService.delete(txnId);
 
@@ -812,6 +812,101 @@ class TransactionServiceTest {
         given(authFacade.currentUser()).willReturn(new CurrentUser(userId, "user@example.com"));
     }
 
+    @Test
+    void updateLocksAccountsInIdOrderBeforeTheRow() {
+        UUID userId = UUID.randomUUID();
+        UUID oldAccountId = new UUID(0, 2);
+        UUID newAccountId = new UUID(0, 1);
+        UUID txnId = UUID.randomUUID();
+        givenUser(userId);
+        givenTxn(txnId, userId, Optional.of(txn(txnId, userId, oldAccountId, "-50.00", TransactionStatus.POSTED)));
+        givenAccount(newAccountId, userId, AccountType.CHECKING, "USD");
+        given(transactionRepository.update(any(Transaction.class))).willReturn(1);
+
+        transactionService.update(txnId, request(newAccountId, "-50.00", "USD", TransactionStatus.POSTED));
+
+        InOrder inOrder = inOrder(transactionRepository, accountRepository);
+        inOrder.verify(transactionRepository).findByIdAndUserId(txnId, userId);
+        inOrder.verify(accountRepository).findByIdAndUserIdForUpdate(newAccountId, userId);
+        inOrder.verify(accountRepository).findByIdAndUserIdForUpdate(oldAccountId, userId);
+        inOrder.verify(transactionRepository).findByIdAndUserIdForUpdate(txnId, userId);
+        inOrder.verify(transactionRepository).update(any(Transaction.class));
+        verify(accountRepository, never()).findByIdAndUserId(any(), any());
+    }
+
+    @Test
+    void deleteLocksTheAccountBeforeTheRow() {
+        UUID userId = UUID.randomUUID();
+        UUID accountId = UUID.randomUUID();
+        UUID txnId = UUID.randomUUID();
+        givenUser(userId);
+        givenTxn(txnId, userId, Optional.of(txn(txnId, userId, accountId, "-50.00", TransactionStatus.POSTED)));
+        given(transactionRepository.deleteByIdAndUserId(txnId, userId)).willReturn(1);
+
+        transactionService.delete(txnId);
+
+        InOrder inOrder = inOrder(transactionRepository, accountRepository);
+        inOrder.verify(transactionRepository).findByIdAndUserId(txnId, userId);
+        inOrder.verify(accountRepository).findByIdAndUserIdForUpdate(accountId, userId);
+        inOrder.verify(transactionRepository).findByIdAndUserIdForUpdate(txnId, userId);
+        inOrder.verify(transactionRepository).deleteByIdAndUserId(txnId, userId);
+        inOrder.verify(accountRepository).adjustBalance(accountId, userId, new BigDecimal("50.00"));
+    }
+
+    @Test
+    void updateAndDeleteConflictWhenTheTransactionMovedBeforeTheLock() {
+        UUID userId = UUID.randomUUID();
+        UUID accountId = UUID.randomUUID();
+        UUID movedTo = UUID.randomUUID();
+        UUID txnId = UUID.randomUUID();
+        givenUser(userId);
+        given(transactionRepository.findByIdAndUserId(txnId, userId)).willReturn(
+                Optional.of(txn(txnId, userId, accountId, "-50.00", TransactionStatus.POSTED)));
+        given(transactionRepository.findByIdAndUserIdForUpdate(txnId, userId)).willReturn(
+                Optional.of(txn(txnId, userId, movedTo, "-50.00", TransactionStatus.POSTED)));
+
+        assertThatThrownBy(() -> transactionService.update(txnId,
+                request(accountId, "-50.00", "USD", TransactionStatus.POSTED)))
+                .isInstanceOf(ConflictException.class)
+                .hasMessage("This transaction was changed at the same time; please try again");
+        assertThatThrownBy(() -> transactionService.delete(txnId))
+                .isInstanceOf(ConflictException.class)
+                .hasMessage("This transaction was changed at the same time; please try again");
+
+        verify(transactionRepository, never()).update(any());
+        verify(transactionRepository, never()).deleteByIdAndUserId(any(), any());
+        verify(accountRepository, never()).adjustBalance(any(), any(), any());
+    }
+
+    @Test
+    void updateAndDeleteTreatARowGoneBeforeTheLockAsMissing() {
+        UUID userId = UUID.randomUUID();
+        UUID accountId = UUID.randomUUID();
+        UUID txnId = UUID.randomUUID();
+        givenUser(userId);
+        given(transactionRepository.findByIdAndUserId(txnId, userId)).willReturn(
+                Optional.of(txn(txnId, userId, accountId, "-50.00", TransactionStatus.POSTED)));
+
+        assertThatThrownBy(() -> transactionService.update(txnId,
+                request(accountId, "-50.00", "USD", TransactionStatus.POSTED)))
+                .isInstanceOf(NotFoundException.class)
+                .hasMessage("Transaction not found");
+        transactionService.delete(txnId);
+
+        verify(transactionRepository, never()).update(any());
+        verify(transactionRepository, never()).deleteByIdAndUserId(any(), any());
+        verify(accountRepository, never()).adjustBalance(any(), any(), any());
+    }
+
+    /** The unlocked read and, when the transaction is found, the locked one return {@code txn}. */
+    private void givenTxn(UUID txnId, UUID userId, Optional<Transaction> txn) {
+        given(transactionRepository.findByIdAndUserId(txnId, userId)).willReturn(txn);
+        if (txn.isPresent()) {
+            given(transactionRepository.findByIdAndUserIdForUpdate(txnId, userId)).willReturn(txn);
+        }
+    }
+
+    /** Create reads the account without a lock, update and delete lock it. */
     private void givenAccount(UUID accountId, UUID userId, AccountType type, String currency) {
         Account account = Account.builder()
                 .id(accountId)
@@ -822,7 +917,9 @@ class TransactionServiceTest {
                 .currentBalance(BigDecimal.ZERO)
                 .createdAt(Instant.now())
                 .build();
-        given(accountRepository.findByIdAndUserId(accountId, userId)).willReturn(Optional.of(account));
+        lenient().when(accountRepository.findByIdAndUserId(accountId, userId)).thenReturn(Optional.of(account));
+        lenient().when(accountRepository.findByIdAndUserIdForUpdate(accountId, userId))
+                .thenReturn(Optional.of(account));
     }
 
     private static TransactionRequest request(UUID accountId, String amount, String currency,
