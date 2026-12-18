@@ -13,8 +13,10 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,8 +29,10 @@ import org.springframework.dao.DuplicateKeyException;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -38,6 +42,9 @@ class BillServiceTest {
 
     /** The fixed "now" of the service's clock: today is 2026-12-16. */
     private static final Instant NOW = Instant.parse("2026-12-16T12:00:00.123456789Z");
+
+    /** When {@link #stored} bills were created: after their previous due dates, so they can't be overdue. */
+    private static final Instant CREATED = Instant.parse("2026-12-12T00:00:00Z");
 
     @Mock
     private BillRepository billRepository;
@@ -57,6 +64,8 @@ class BillServiceTest {
     void setUp() {
         service = new BillService(billRepository, accountRepository, authFacade, Clock.fixed(NOW, ZoneOffset.UTC));
         given(authFacade.currentUser()).willReturn(new CurrentUser(userId, "user@example.com"));
+        lenient().when(billRepository.findPaymentsByIdAndUserId(any(), eq(userId), any()))
+                .thenReturn(BillPayments.NONE);
     }
 
     private static BillRequest request(String name, int dueDay, String currency, UUID accountId) {
@@ -71,7 +80,7 @@ class BillServiceTest {
                 .dueDay(dueDay)
                 .expectedAmount(new BigDecimal("45.50"))
                 .currency("USD")
-                .createdAt(Instant.parse("2026-01-01T00:00:00Z"))
+                .createdAt(CREATED)
                 .build();
     }
 
@@ -89,6 +98,67 @@ class BillServiceTest {
                 .currentBalance(BigDecimal.ZERO)
                 .archived(archived)
                 .build()));
+    }
+
+    @Test
+    void listReadsAllPaymentsInOneQueryAndComputesThePaidState() {
+        UUID phone = UUID.randomUUID();
+        UUID rent = UUID.randomUUID();
+        UUID water = UUID.randomUUID();
+        Bill longAgo = stored(water, "Water", 10).toBuilder().createdAt(Instant.parse("2026-01-01T00:00:00Z")).build();
+        given(billRepository.findByUserIdOrderByName(userId))
+                .willReturn(List.of(stored(phone, "Phone", 16), stored(rent, "Rent", 1), longAgo));
+        given(billRepository.findPaymentsByUserId(userId, LocalDate.of(2026, 10, 1))).willReturn(Map.of(
+                phone, new BillPayments(LocalDate.of(2026, 12, 3), List.of(
+                        new BillPayment(LocalDate.of(2026, 12, 3), new BigDecimal("40.00"))))));
+
+        List<BillResponse> bills = service.list();
+
+        BillResponse paid = bills.get(0);
+        assertThat(paid.status()).isEqualTo(BillStatus.PAID);
+        assertThat(paid.paidThisCycle()).isEqualByComparingTo("40.00");
+        assertThat(paid.lastPaidDate()).isEqualTo(LocalDate.of(2026, 12, 3));
+        assertThat(paid.nextDueDate()).isEqualTo(LocalDate.of(2027, 1, 16));
+        BillResponse due = bills.get(1);
+        assertThat(due.status()).isEqualTo(BillStatus.DUE);
+        assertThat(due.paidThisCycle()).isEqualByComparingTo("0.00");
+        assertThat(due.lastPaidDate()).isNull();
+        BillResponse overdue = bills.get(2); // existed on Dec 10, no payment
+        assertThat(overdue.status()).isEqualTo(BillStatus.OVERDUE);
+        assertThat(overdue.nextDueDate()).isEqualTo(LocalDate.of(2026, 12, 10));
+    }
+
+    @Test
+    void listWithoutBillsSkipsThePaymentsQuery() {
+        assertThat(service.list()).isEmpty();
+        verify(billRepository, never()).findPaymentsByUserId(any(), any());
+    }
+
+    @Test
+    void createdOnIsTheDayInTheClockZone() {
+        // 2026-12-12T00:00Z is still Dec 11 in Chicago: the bill existed on its Dec 11 due date, so it is overdue.
+        UUID id = UUID.randomUUID();
+        given(billRepository.findByUserIdOrderByName(userId)).willReturn(List.of(stored(id, "Gym", 11)));
+        BillService chicago = new BillService(billRepository, accountRepository, authFacade,
+                Clock.fixed(NOW, ZoneId.of("America/Chicago")));
+
+        assertThat(chicago.list().getFirst().status()).isEqualTo(BillStatus.OVERDUE);
+        assertThat(service.list().getFirst().status()).isEqualTo(BillStatus.DUE); // UTC: created Dec 12
+    }
+
+    @Test
+    void updateReadsThePaymentsOfTheBill() {
+        UUID id = UUID.randomUUID();
+        given(billRepository.findByIdAndUserId(id, userId)).willReturn(Optional.of(stored(id, "Phone", 20)));
+        given(billRepository.update(any())).willReturn(1);
+        given(billRepository.findPaymentsByIdAndUserId(id, userId, LocalDate.of(2026, 10, 1))).willReturn(
+                new BillPayments(LocalDate.of(2026, 12, 1), List.of(
+                        new BillPayment(LocalDate.of(2026, 12, 1), new BigDecimal("45.50")))));
+
+        BillResponse updated = service.update(id, request("Phone", 20, "USD", null));
+
+        assertThat(updated.status()).isEqualTo(BillStatus.PAID);
+        assertThat(updated.nextDueDate()).isEqualTo(LocalDate.of(2027, 1, 20));
     }
 
     @Test

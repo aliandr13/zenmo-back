@@ -209,7 +209,7 @@ class TransferControllerIT {
                 .contentType(MediaType.APPLICATION_JSON)
                 .header(HttpHeaders.AUTHORIZATION, bearer())
                 .body(new TransactionRequest(checking.id(), null, DAY, DAY, new BigDecimal("-99.00"), "USD", null,
-                        null, TransactionStatus.POSTED))
+                        null, TransactionStatus.POSTED, null))
                 .retrieve()
                 .toBodilessEntity())
                 .isInstanceOf(HttpClientErrorException.Conflict.class);
@@ -254,7 +254,7 @@ class TransferControllerIT {
                 .contentType(MediaType.APPLICATION_JSON)
                 .header(HttpHeaders.AUTHORIZATION, bearer())
                 .body(new TransactionRequest(checking.id(), null, DAY, DAY, new BigDecimal("-0.005"), "USD", null,
-                        null, TransactionStatus.POSTED))
+                        null, TransactionStatus.POSTED, null))
                 .retrieve()
                 .toBodilessEntity())
                 .isInstanceOf(HttpClientErrorException.BadRequest.class);
@@ -308,7 +308,7 @@ class TransferControllerIT {
                 new BigDecimal("5.00"), DAY, DAY, null, TransactionStatus.POSTED));
         for (int i = 0; i < 19; i++) {
             createTransaction(new TransactionRequest(checking.id(), null, DAY, DAY, new BigDecimal("-1.00"), "USD",
-                    "Coffee " + i, null, TransactionStatus.POSTED));
+                    "Coffee " + i, null, TransactionStatus.POSTED, null));
         }
 
         PageResponse page0 = listPage(0, 20);

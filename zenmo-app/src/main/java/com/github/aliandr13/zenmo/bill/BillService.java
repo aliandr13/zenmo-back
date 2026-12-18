@@ -17,6 +17,7 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
@@ -24,8 +25,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Application service for recurring monthly bills. The next due date is computed on read from "today" of the
- * request's {@link Clock}.
+ * Application service for recurring monthly bills. The paid state and the next due date are computed on read from the
+ * linked transactions and "today" of the request's {@link Clock} (see {@link BillCycle#state}).
  */
 @Slf4j
 @Service
@@ -52,14 +53,18 @@ public class BillService {
     }
 
     /**
-     * Returns all bills of the current user, ordered by name.
+     * Returns all bills of the current user, ordered by name, with their paid state (two queries for any number of
+     * bills).
      */
     @Transactional(readOnly = true)
     public List<BillResponse> list() {
         CurrentUser user = authFacade.currentUser();
         LocalDate today = LocalDate.now(clock);
-        return billRepository.findByUserIdOrderByName(user.userId()).stream()
-                .map(b -> BillResponse.from(b, today))
+        List<Bill> bills = billRepository.findByUserIdOrderByName(user.userId());
+        Map<UUID, BillPayments> payments = bills.isEmpty() ? Map.of()
+                : billRepository.findPaymentsByUserId(user.userId(), BillCycle.paymentsFrom(today));
+        return bills.stream()
+                .map(b -> response(b, payments.getOrDefault(b.getId(), BillPayments.NONE), today))
                 .toList();
     }
 
@@ -80,7 +85,7 @@ public class BillService {
             throw rejected("create", null, new ConflictException(DUPLICATE_NAME, e));
         }
         log.info("Bill created: id={}", bill.getId());
-        return BillResponse.from(bill, LocalDate.now(clock));
+        return response(bill, BillPayments.NONE, LocalDate.now(clock));
     }
 
     /**
@@ -106,7 +111,9 @@ public class BillService {
             throw rejected("update", id, new NotFoundException(BILL_NOT_FOUND));
         }
         log.info("Bill updated: id={}", id);
-        return BillResponse.from(bill, LocalDate.now(clock));
+        LocalDate today = LocalDate.now(clock);
+        return response(bill, billRepository.findPaymentsByIdAndUserId(id, user.userId(),
+                BillCycle.paymentsFrom(today)), today);
     }
 
     /**
@@ -118,6 +125,10 @@ public class BillService {
         log.info("Bill delete requested: id={}", id);
         int deleted = billRepository.deleteByIdAndUserId(id, user.userId());
         log.info("Bill delete done: id={}, deleted={}", id, deleted);
+    }
+
+    private BillResponse response(Bill bill, BillPayments payments, LocalDate today) {
+        return BillResponse.from(bill, payments, LocalDate.ofInstant(bill.getCreatedAt(), clock.getZone()), today);
     }
 
     private static Bill toBill(UUID id, UUID userId, BillRequest request, Instant createdAt) {

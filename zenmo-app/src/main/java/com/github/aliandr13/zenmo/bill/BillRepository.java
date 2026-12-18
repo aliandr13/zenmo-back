@@ -1,6 +1,8 @@
 package com.github.aliandr13.zenmo.bill;
 
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -18,6 +20,17 @@ public interface BillRepository {
      * Finds a bill by id and owner user.
      */
     Optional<Bill> findByIdAndUserId(UUID id, UUID userId);
+
+    /**
+     * Returns the payments (linked transactions, any status) of each of the user's bills that has one: the newest
+     * date, and those dated on or after {@code from}, oldest first. Bills without a payment are left out.
+     */
+    Map<UUID, BillPayments> findPaymentsByUserId(UUID userId, LocalDate from);
+
+    /**
+     * Like {@link #findPaymentsByUserId}, for one bill; {@link BillPayments#NONE} when it has no payment.
+     */
+    BillPayments findPaymentsByIdAndUserId(UUID id, UUID userId, LocalDate from);
 
     /**
      * Returns whether the user has a bill paid from {@code accountId} whose currency differs (ignoring case) from

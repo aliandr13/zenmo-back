@@ -7,10 +7,14 @@ import com.github.aliandr13.zenmo.auth.dto.LoginRequest;
 import com.github.aliandr13.zenmo.auth.dto.RegisterRequest;
 import com.github.aliandr13.zenmo.auth.dto.TokensResponse;
 import com.github.aliandr13.zenmo.bill.BillCycle;
+import com.github.aliandr13.zenmo.bill.BillStatus;
 import com.github.aliandr13.zenmo.bill.dto.BillRequest;
 import com.github.aliandr13.zenmo.bill.dto.BillResponse;
 import com.github.aliandr13.zenmo.common.RequestZoneClock;
 import com.github.aliandr13.zenmo.support.PostgresTestcontainer;
+import com.github.aliandr13.zenmo.transaction.TransactionStatus;
+import com.github.aliandr13.zenmo.transaction.dto.TransactionRequest;
+import com.github.aliandr13.zenmo.transaction.dto.TransactionResponse;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -222,6 +226,106 @@ class BillControllerIT {
         BillResponse after = list().getFirst();
         assertThat(after.id()).isEqualTo(phone.id());
         assertThat(after.accountId()).isNull();
+    }
+
+    @Test
+    void linkedExpensesDecideThePaidState() {
+        AccountResponse checking = createAccount("Checking", AccountType.CHECKING, "USD");
+        // Due on the 28th, a day every month has.
+        BillResponse phone = create(new BillRequest("Phone", 28, new BigDecimal("45.00"), "USD", checking.id()));
+        assertThat(phone.status()).isEqualTo(BillStatus.DUE); // new: the missed due date is before it existed
+        assertThat(phone.paidThisCycle()).isEqualByComparingTo("0");
+        assertThat(phone.lastPaidDate()).isNull();
+        // Created long ago, unpaid: overdue with the due date just passed.
+        jdbcTemplate.update("UPDATE bills SET created_at = now() - INTERVAL '1 year' WHERE id = ?", phone.id());
+        LocalDate today = LocalDate.now();
+        BillResponse overdue = only(list());
+        assertThat(overdue.status()).isEqualTo(BillStatus.OVERDUE);
+        assertThat(overdue.nextDueDate()).isBefore(today.plusDays(1)); // today, if the request crossed midnight
+
+        // A late payment settles the missed cycle: due again, on the next due date.
+        TransactionResponse late = createTxn(expense(checking.id(), "-40.00", today, phone.id()));
+        assertThat(late.billId()).isEqualTo(phone.id());
+        assertThat(getTxn(late.id()).billId()).isEqualTo(phone.id());
+        BillResponse due = only(list());
+        assertThat(due.status()).isEqualTo(BillStatus.DUE);
+        assertThat(due.lastPaidDate()).isEqualTo(today);
+        assertThat(due.nextDueDate()).isIn(nextDueDates(28, today));
+
+        // The next payment pays the current cycle (pending counts too): the due date moves to next month.
+        TransactionResponse paid = createTxn(expense(checking.id(), "-45.00", today, phone.id()));
+        BillResponse settled = only(list());
+        assertThat(settled.status()).isEqualTo(BillStatus.PAID);
+        assertThat(settled.paidThisCycle()).isEqualByComparingTo("45.00");
+        assertThat(settled.nextDueDate()).isAfter(due.nextDueDate());
+
+        // Unlinking (full replace without billId) makes the cycle unpaid again.
+        TransactionRequest unlinked = expense(checking.id(), "-45.00", today, null);
+        assertThat(updateTxn(paid.id(), unlinked).billId()).isNull();
+        assertThat(only(list()).status()).isEqualTo(BillStatus.DUE);
+
+        // Deleting the bill keeps its payments as plain expenses.
+        delete(phone.id());
+        assertThat(getTxn(late.id()).billId()).isNull();
+    }
+
+    @Test
+    void onlyAnExpenseInTheBillsCurrencyOfTheUserPaysIt() {
+        AccountResponse checking = createAccount("Checking", AccountType.CHECKING, "USD");
+        AccountResponse euro = createAccount("Euro", AccountType.CHECKING, "EUR");
+        BillResponse phone = create(new BillRequest("Phone", 5, BigDecimal.TEN, "USD", null));
+        LocalDate today = LocalDate.now();
+
+        assertStatus(HttpStatus.BAD_REQUEST, () -> createTxn(expense(checking.id(), "10.00", today, phone.id())));
+        assertStatus(HttpStatus.BAD_REQUEST, () -> createTxn(new TransactionRequest(euro.id(), null, today, today,
+                new BigDecimal("-10.00"), "EUR", null, null, TransactionStatus.POSTED, phone.id())));
+        assertStatus(HttpStatus.BAD_REQUEST,
+                () -> createTxn(expense(checking.id(), "-10.00", today, UUID.randomUUID())));
+
+        String mine = token;
+        token = loginAndGetToken();
+        AccountResponse other = createAccount("Other", AccountType.CHECKING, "USD");
+        assertStatus(HttpStatus.BAD_REQUEST, () -> createTxn(expense(other.id(), "-10.00", today, phone.id())));
+        token = mine;
+        assertThat(only(list()).lastPaidDate()).isNull();
+    }
+
+    private static BillResponse only(List<BillResponse> bills) {
+        assertThat(bills).hasSize(1);
+        return bills.getFirst();
+    }
+
+    private static TransactionRequest expense(UUID accountId, String amount, LocalDate date, UUID billId) {
+        return new TransactionRequest(accountId, null, date, null, new BigDecimal(amount), "USD", null, null,
+                TransactionStatus.PENDING, billId);
+    }
+
+    private TransactionResponse createTxn(TransactionRequest request) {
+        return client.post()
+                .uri(base() + "/api/transactions")
+                .contentType(MediaType.APPLICATION_JSON)
+                .header(HttpHeaders.AUTHORIZATION, bearer())
+                .body(request)
+                .retrieve()
+                .body(TransactionResponse.class);
+    }
+
+    private TransactionResponse updateTxn(UUID id, TransactionRequest request) {
+        return client.put()
+                .uri(base() + "/api/transactions/" + id)
+                .contentType(MediaType.APPLICATION_JSON)
+                .header(HttpHeaders.AUTHORIZATION, bearer())
+                .body(request)
+                .retrieve()
+                .body(TransactionResponse.class);
+    }
+
+    private TransactionResponse getTxn(UUID id) {
+        return client.get()
+                .uri(base() + "/api/transactions/" + id)
+                .header(HttpHeaders.AUTHORIZATION, bearer())
+                .retrieve()
+                .body(TransactionResponse.class);
     }
 
     /**

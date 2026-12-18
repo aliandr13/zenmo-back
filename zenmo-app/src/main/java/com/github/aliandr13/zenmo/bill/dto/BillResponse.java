@@ -2,15 +2,21 @@ package com.github.aliandr13.zenmo.bill.dto;
 
 import com.github.aliandr13.zenmo.bill.Bill;
 import com.github.aliandr13.zenmo.bill.BillCycle;
+import com.github.aliandr13.zenmo.bill.BillPayments;
+import com.github.aliandr13.zenmo.bill.BillStatus;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
 
 /**
- * Response DTO for a bill.
+ * Response DTO for a bill, with its paid state in the current cycle (see {@link BillCycle#state}).
  *
- * @param nextDueDate the next due date on or after today (a bill due today is still upcoming)
+ * @param nextDueDate the due date to show: on or after today while {@link BillStatus#DUE} (a bill due today is still
+ *     upcoming), next month's once {@link BillStatus#PAID}, the missed one (before today) when
+ *     {@link BillStatus#OVERDUE}
+ * @param paidThisCycle sum of the linked transactions (posted and pending) dated in the current cycle, positive
+ * @param lastPaidDate date of the newest linked transaction, or {@code null}
  */
 public record BillResponse(
         UUID id,
@@ -20,13 +26,19 @@ public record BillResponse(
         String currency,
         UUID accountId,
         LocalDate nextDueDate,
+        BillStatus status,
+        BigDecimal paidThisCycle,
+        LocalDate lastPaidDate,
         Instant createdAt
 ) {
 
     /**
-     * Builds a response from a bill, with the next due date as of {@code today}.
+     * Builds a response from a bill and its payments, with the paid state as of {@code today}.
+     *
+     * @param createdOn the day the bill was created, in the zone of {@code today}
      */
-    public static BillResponse from(Bill b, LocalDate today) {
+    public static BillResponse from(Bill b, BillPayments payments, LocalDate createdOn, LocalDate today) {
+        BillCycle.BillState state = BillCycle.state(b.getDueDay(), createdOn, today, payments.recent());
         return new BillResponse(
                 b.getId(),
                 b.getName(),
@@ -34,7 +46,10 @@ public record BillResponse(
                 b.getExpectedAmount(),
                 b.getCurrency(),
                 b.getAccountId(),
-                BillCycle.nextDueDate(b.getDueDay(), today),
+                state.nextDueDate(),
+                state.status(),
+                state.paidThisCycle().setScale(2),
+                payments.lastPaidDate(),
                 b.getCreatedAt()
         );
     }
