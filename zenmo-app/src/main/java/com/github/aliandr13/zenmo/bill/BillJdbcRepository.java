@@ -24,6 +24,13 @@ public class BillJdbcRepository implements BillRepository {
 
     private static final String GET_BY_USER = "SELECT * FROM bills WHERE user_id = ? ORDER BY LOWER(name), id";
     private static final String GET_BY_ID_AND_USER = "SELECT * FROM bills WHERE id = ? AND user_id = ?";
+    private static final String GET_BY_ID_AND_USER_FOR_UPDATE = GET_BY_ID_AND_USER + " FOR NO KEY UPDATE";
+    private static final String GET_BY_ID_AND_USER_FOR_SHARE = GET_BY_ID_AND_USER + " FOR SHARE";
+    private static final String EXISTS_PAYMENT_WITH_OTHER_CURRENCY =
+            """
+            SELECT EXISTS (SELECT 1 FROM transactions
+                           WHERE bill_id = ? AND user_id = ? AND UPPER(currency) <> UPPER(?))
+            """;
     // One row per recent payment (or one row with NULL date for a bill with only older ones), each with the bill's
     // newest payment date. A transaction's bill is always one of its user's (checked when linked).
     private static final String GET_PAYMENTS =
@@ -44,8 +51,9 @@ public class BillJdbcRepository implements BillRepository {
             """;
     private static final String INSERT =
             """
-            INSERT INTO bills (id, user_id, name, due_day, expected_amount, currency, account_id, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO bills (id, user_id, name, due_day, expected_amount, currency, account_id, created_at,
+                               tracked_since)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """;
     private static final String UPDATE =
             """
@@ -63,6 +71,7 @@ public class BillJdbcRepository implements BillRepository {
             .currency(rs.getString("currency"))
             .accountId(rs.getObject("account_id", UUID.class))
             .createdAt(rs.getTimestamp("created_at").toInstant())
+            .trackedSince(rs.getTimestamp("tracked_since").toInstant())
             .build();
 
     private final JdbcTemplate jdbc;
@@ -75,6 +84,22 @@ public class BillJdbcRepository implements BillRepository {
     @Override
     public Optional<Bill> findByIdAndUserId(UUID id, UUID userId) {
         return jdbc.query(GET_BY_ID_AND_USER, ROW_MAPPER, id, userId).stream().findFirst();
+    }
+
+    @Override
+    public Optional<Bill> findByIdAndUserIdForUpdate(UUID id, UUID userId) {
+        return jdbc.query(GET_BY_ID_AND_USER_FOR_UPDATE, ROW_MAPPER, id, userId).stream().findFirst();
+    }
+
+    @Override
+    public Optional<Bill> findByIdAndUserIdForShare(UUID id, UUID userId) {
+        return jdbc.query(GET_BY_ID_AND_USER_FOR_SHARE, ROW_MAPPER, id, userId).stream().findFirst();
+    }
+
+    @Override
+    public boolean existsPaymentWithOtherCurrency(UUID id, UUID userId, String currency) {
+        return Boolean.TRUE.equals(
+                jdbc.queryForObject(EXISTS_PAYMENT_WITH_OTHER_CURRENCY, Boolean.class, id, userId, currency));
     }
 
     @Override
@@ -121,7 +146,8 @@ public class BillJdbcRepository implements BillRepository {
                 bill.getExpectedAmount(),
                 bill.getCurrency(),
                 bill.getAccountId(),
-                Timestamp.from(bill.getCreatedAt()));
+                Timestamp.from(bill.getCreatedAt()),
+                Timestamp.from(bill.getTrackedSince()));
     }
 
     @Override

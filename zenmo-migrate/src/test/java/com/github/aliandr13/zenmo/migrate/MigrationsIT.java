@@ -200,6 +200,19 @@ class MigrationsIT {
         }
     }
 
+    @Test
+    void existingBillsAreTrackedFromTheMigration() throws SQLException {
+        // The bill seeded below is inserted after V10, so it gets the default too: tracked from about now, whatever
+        // created_at says. (The API sets tracked_since = created_at for new bills.)
+        UUID bill = insertBill("Rent", 1, "900.00", null);
+        try (Connection c = connect(); Statement st = c.createStatement();
+                ResultSet rs = st.executeQuery("SELECT tracked_since > now() - INTERVAL '1 hour' FROM bills WHERE id = '"
+                        + bill + "'")) {
+            rs.next();
+            assertThat(rs.getBoolean(1)).isTrue();
+        }
+    }
+
     /** Inserts a transaction linked to a bill (and to a transfer, when {@code transferId} is given). */
     private static UUID insertBillPayment(UUID billId, UUID accountId, String amount, UUID transferId)
             throws SQLException {

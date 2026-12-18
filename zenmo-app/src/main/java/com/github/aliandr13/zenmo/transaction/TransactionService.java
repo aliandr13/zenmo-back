@@ -248,12 +248,12 @@ public class TransactionService {
     }
 
     /**
-     * Checks the bill a transaction pays. A bill deleted after this check makes the insert fail on the foreign key
-     * (400), like a category.
+     * Checks the bill a transaction pays. The bill is share-locked until the transaction is saved, so its currency
+     * can't change in between (a bill update waits) and it can't be deleted (the foreign key holds).
      */
     private void validateBill(String operation, UUID txnId, TransactionRequest request, CurrentUser user) {
         // Same message for a missing bill and one of another user, so their ids are not disclosed.
-        Bill bill = billRepository.findByIdAndUserId(request.billId(), user.userId())
+        Bill bill = billRepository.findByIdAndUserIdForShare(request.billId(), user.userId())
                 .orElseThrow(() -> rejected(operation, txnId, new IllegalArgumentException("Bill not found")));
         if (request.amount().signum() >= 0) {
             throw rejected(operation, txnId, new IllegalArgumentException("Only an expense can pay a bill"));

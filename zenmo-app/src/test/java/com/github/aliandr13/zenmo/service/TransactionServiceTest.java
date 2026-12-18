@@ -488,7 +488,7 @@ class TransactionServiceTest {
         UUID billId = UUID.randomUUID();
         givenUser(userId);
         givenAccount(accountId, userId, AccountType.CHECKING, "USD");
-        given(billRepository.findByIdAndUserId(billId, userId)).willReturn(Optional.empty());
+        given(billRepository.findByIdAndUserIdForShare(billId, userId)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> transactionService.create(withBill(
                 request(accountId, "-45.00", "USD", TransactionStatus.POSTED), billId)))
@@ -1098,7 +1098,7 @@ class TransactionServiceTest {
     }
 
     private void givenBill(UUID billId, UUID userId, String currency) {
-        given(billRepository.findByIdAndUserId(billId, userId)).willReturn(Optional.of(Bill.builder()
+        given(billRepository.findByIdAndUserIdForShare(billId, userId)).willReturn(Optional.of(Bill.builder()
                 .id(billId)
                 .userId(userId)
                 .name("Phone")

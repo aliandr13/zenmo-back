@@ -15,6 +15,12 @@ import java.util.List;
  */
 public final class BillCycle {
 
+    /**
+     * How many cycles before the current one {@link #state} replays. Older ones count as paid, so a chain of late
+     * payments longer than this (each paying the cycle before) is cut there.
+     */
+    static final int REPLAYED_CYCLES = 12;
+
     private BillCycle() {
     }
 
@@ -28,42 +34,55 @@ public final class BillCycle {
     }
 
     /**
-     * Returns the first date whose payments {@link #state} may need for any bill: the first day of the month two
-     * months before {@code today}'s (the earliest start of the previous cycle).
+     * Returns the first date whose payments {@link #state} needs for any bill: the start of the oldest cycle it
+     * replays ({@link #REPLAYED_CYCLES} before the current one, which ends in {@code today}'s month or the next).
      */
     public static LocalDate paymentsFrom(LocalDate today) {
-        return YearMonth.from(today).minusMonths(2).atDay(1);
+        return YearMonth.from(today).minusMonths(REPLAYED_CYCLES + 1L).atDay(1);
     }
 
     /**
      * The paid state of a bill as of {@code today}.
      *
-     * <p>The current cycle ends on the next due date ({@link #nextDueDate}). When the previous cycle has no payment
-     * (and the bill existed on its due date), the first payment dated after that due date is a late payment for it;
-     * until one comes the bill is {@link BillStatus#OVERDUE}, with the missed due date. Only that one cycle is looked
-     * back at: once the next due date passes unpaid too, the older one is no longer reported. Payments of the current
-     * cycle, without a late one, make it {@link BillStatus#PAID}, and the next due date moves to the following month.
+     * <p>The current cycle ends on the next due date ({@link #nextDueDate}). The cycles are replayed oldest first, so
+     * each payment counts once: while the cycle before has no payment (it is missed), the first payment of a cycle is
+     * a late payment for that one, and only the others count toward the cycle itself. A missed cycle with no late
+     * payment by the end of the next one is no longer reported: the newer missed cycle is. Cycles due before
+     * {@code trackedFrom} count as paid, so are the ones before the replayed {@link #REPLAYED_CYCLES}.
      *
-     * @param createdOn the day the bill was created (in the request's zone)
+     * <p>Result: {@link BillStatus#OVERDUE}, with the missed due date, while the cycle that just ended is missed and
+     * no payment came since; else {@link BillStatus#PAID}, with next month's due date, when the current cycle has a
+     * payment of its own; else {@link BillStatus#DUE}.
+     *
+     * @param trackedFrom the day paid-state tracking started (in the request's zone): a cycle due on or after it can
+     *     be missed
      * @param payments the bill's payments dated on or after {@link #paymentsFrom}, oldest first
      */
-    public static BillState state(int dueDay, LocalDate createdOn, LocalDate today, List<BillPayment> payments) {
+    public static BillState state(int dueDay, LocalDate trackedFrom, LocalDate today, List<BillPayment> payments) {
         LocalDate due = nextDueDate(dueDay, today);
-        YearMonth month = YearMonth.from(due);
-        LocalDate previousDue = CreditCycle.dayOfMonth(month.minusMonths(1), dueDay);
-        LocalDate previousStart = CreditCycle.dayOfMonth(month.minusMonths(2), dueDay);
-        boolean previousPaid = previousDue.isBefore(createdOn)
-                || payments.stream().anyMatch(p -> inCycle(p, previousStart, previousDue));
-        List<BillPayment> current = payments.stream().filter(p -> inCycle(p, previousDue, due)).toList();
-        if (!previousPaid) {
-            if (current.isEmpty()) {
-                return new BillState(BillStatus.OVERDUE, BigDecimal.ZERO, previousDue);
+        YearMonth current = YearMonth.from(due);
+        boolean previousMissed = false;
+        BigDecimal paid = BigDecimal.ZERO;
+        for (YearMonth month = current.minusMonths(REPLAYED_CYCLES); ; month = month.plusMonths(1)) {
+            LocalDate start = CreditCycle.dayOfMonth(month.minusMonths(1), dueDay);
+            LocalDate end = CreditCycle.dayOfMonth(month, dueDay);
+            List<BillPayment> own = payments.stream().filter(p -> inCycle(p, start, end)).toList();
+            if (previousMissed && !own.isEmpty()) {
+                own = own.subList(1, own.size()); // the first one paid the missed cycle, late
+                previousMissed = false;
             }
-            current = current.subList(1, current.size()); // the first one paid the previous cycle, late
+            paid = own.stream().map(BillPayment::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+            if (month.equals(current)) {
+                break;
+            }
+            previousMissed = paid.signum() == 0 && !end.isBefore(trackedFrom);
         }
-        BigDecimal paid = current.stream().map(BillPayment::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (previousMissed) {
+            return new BillState(BillStatus.OVERDUE, BigDecimal.ZERO,
+                    CreditCycle.dayOfMonth(current.minusMonths(1), dueDay));
+        }
         return paid.signum() > 0
-                ? new BillState(BillStatus.PAID, paid, CreditCycle.dayOfMonth(month.plusMonths(1), dueDay))
+                ? new BillState(BillStatus.PAID, paid, CreditCycle.dayOfMonth(current.plusMonths(1), dueDay))
                 : new BillState(BillStatus.DUE, paid, due);
     }
 

@@ -81,6 +81,7 @@ class BillServiceTest {
                 .expectedAmount(new BigDecimal("45.50"))
                 .currency("USD")
                 .createdAt(CREATED)
+                .trackedSince(CREATED)
                 .build();
     }
 
@@ -105,10 +106,10 @@ class BillServiceTest {
         UUID phone = UUID.randomUUID();
         UUID rent = UUID.randomUUID();
         UUID water = UUID.randomUUID();
-        Bill longAgo = stored(water, "Water", 10).toBuilder().createdAt(Instant.parse("2026-01-01T00:00:00Z")).build();
+        Bill longAgo = stored(water, "Water", 10).toBuilder().trackedSince(Instant.parse("2026-01-01T00:00:00Z")).build();
         given(billRepository.findByUserIdOrderByName(userId))
                 .willReturn(List.of(stored(phone, "Phone", 16), stored(rent, "Rent", 1), longAgo));
-        given(billRepository.findPaymentsByUserId(userId, LocalDate.of(2026, 10, 1))).willReturn(Map.of(
+        given(billRepository.findPaymentsByUserId(userId, LocalDate.of(2025, 11, 1))).willReturn(Map.of(
                 phone, new BillPayments(LocalDate.of(2026, 12, 3), List.of(
                         new BillPayment(LocalDate.of(2026, 12, 3), new BigDecimal("40.00"))))));
 
@@ -123,7 +124,7 @@ class BillServiceTest {
         assertThat(due.status()).isEqualTo(BillStatus.DUE);
         assertThat(due.paidThisCycle()).isEqualByComparingTo("0.00");
         assertThat(due.lastPaidDate()).isNull();
-        BillResponse overdue = bills.get(2); // existed on Dec 10, no payment
+        BillResponse overdue = bills.get(2); // tracked on Dec 10, no payment
         assertThat(overdue.status()).isEqualTo(BillStatus.OVERDUE);
         assertThat(overdue.nextDueDate()).isEqualTo(LocalDate.of(2026, 12, 10));
     }
@@ -135,8 +136,8 @@ class BillServiceTest {
     }
 
     @Test
-    void createdOnIsTheDayInTheClockZone() {
-        // 2026-12-12T00:00Z is still Dec 11 in Chicago: the bill existed on its Dec 11 due date, so it is overdue.
+    void trackedFromIsTheDayInTheClockZone() {
+        // 2026-12-12T00:00Z is still Dec 11 in Chicago: tracked on its Dec 11 due date, so it is overdue.
         UUID id = UUID.randomUUID();
         given(billRepository.findByUserIdOrderByName(userId)).willReturn(List.of(stored(id, "Gym", 11)));
         BillService chicago = new BillService(billRepository, accountRepository, authFacade,
@@ -147,11 +148,67 @@ class BillServiceTest {
     }
 
     @Test
+    void createTracksTheBillFromItsCreation() {
+        service.create(request("Phone", 5, "USD", null));
+
+        ArgumentCaptor<Bill> saved = ArgumentCaptor.forClass(Bill.class);
+        verify(billRepository).save(saved.capture());
+        assertThat(saved.getValue().getTrackedSince()).isEqualTo(saved.getValue().getCreatedAt());
+    }
+
+    @Test
+    void updateKeepsTrackedSince() {
+        UUID id = UUID.randomUUID();
+        Bill existing = stored(id, "Phone", 5).toBuilder().trackedSince(Instant.parse("2026-12-14T00:00:00Z")).build();
+        given(billRepository.findByIdAndUserIdForUpdate(id, userId)).willReturn(Optional.of(existing));
+        given(billRepository.update(any())).willReturn(1);
+
+        service.update(id, request("Phone", 5, "USD", null));
+
+        ArgumentCaptor<Bill> saved = ArgumentCaptor.forClass(Bill.class);
+        verify(billRepository).update(saved.capture());
+        assertThat(saved.getValue().getTrackedSince()).isEqualTo(existing.getTrackedSince());
+    }
+
+    @Test
+    void currencyCannotChangeWhilePaymentsInTheOldOneAreLinked() {
+        UUID id = UUID.randomUUID();
+        given(billRepository.findByIdAndUserIdForUpdate(id, userId)).willReturn(Optional.of(stored(id, "Phone", 5)));
+        given(billRepository.existsPaymentWithOtherCurrency(id, userId, "EUR")).willReturn(true);
+
+        assertThatThrownBy(() -> service.update(id, request("Phone", 5, "eur", null)))
+                .isInstanceOf(ConflictException.class)
+                .hasMessage("This bill has payments in USD; unlink them before changing its currency");
+        verify(billRepository, never()).update(any());
+    }
+
+    @Test
+    void currencyMayChangeWithoutPaymentsInTheOldOne() {
+        UUID id = UUID.randomUUID();
+        given(billRepository.findByIdAndUserIdForUpdate(id, userId)).willReturn(Optional.of(stored(id, "Phone", 5)));
+        given(billRepository.update(any())).willReturn(1);
+
+        assertThat(service.update(id, request("Phone", 5, "EUR", null)).currency()).isEqualTo("EUR");
+        verify(billRepository).existsPaymentWithOtherCurrency(id, userId, "EUR");
+    }
+
+    @Test
+    void sameCurrencyInAnotherCaseSkipsThePaymentsCheck() {
+        UUID id = UUID.randomUUID();
+        given(billRepository.findByIdAndUserIdForUpdate(id, userId)).willReturn(Optional.of(stored(id, "Phone", 5)));
+        given(billRepository.update(any())).willReturn(1);
+
+        service.update(id, request("Phone", 6, "usd", null));
+
+        verify(billRepository, never()).existsPaymentWithOtherCurrency(any(), any(), any());
+    }
+
+    @Test
     void updateReadsThePaymentsOfTheBill() {
         UUID id = UUID.randomUUID();
-        given(billRepository.findByIdAndUserId(id, userId)).willReturn(Optional.of(stored(id, "Phone", 20)));
+        given(billRepository.findByIdAndUserIdForUpdate(id, userId)).willReturn(Optional.of(stored(id, "Phone", 20)));
         given(billRepository.update(any())).willReturn(1);
-        given(billRepository.findPaymentsByIdAndUserId(id, userId, LocalDate.of(2026, 10, 1))).willReturn(
+        given(billRepository.findPaymentsByIdAndUserId(id, userId, LocalDate.of(2025, 11, 1))).willReturn(
                 new BillPayments(LocalDate.of(2026, 12, 1), List.of(
                         new BillPayment(LocalDate.of(2026, 12, 1), new BigDecimal("45.50")))));
 
@@ -253,7 +310,7 @@ class BillServiceTest {
     void updateMayKeepTheArchivedAccountItAlreadyUses() {
         UUID id = UUID.randomUUID();
         Bill existing = stored(id, "Phone", 5).toBuilder().accountId(accountId).build();
-        given(billRepository.findByIdAndUserId(id, userId)).willReturn(Optional.of(existing));
+        given(billRepository.findByIdAndUserIdForUpdate(id, userId)).willReturn(Optional.of(existing));
         givenAccount(AccountType.CHECKING, "USD", true);
         given(billRepository.update(any())).willReturn(1);
 
@@ -267,7 +324,7 @@ class BillServiceTest {
     void updateCannotSwitchToAnArchivedAccount() {
         UUID id = UUID.randomUUID();
         Bill existing = stored(id, "Phone", 5).toBuilder().accountId(UUID.randomUUID()).build();
-        given(billRepository.findByIdAndUserId(id, userId)).willReturn(Optional.of(existing));
+        given(billRepository.findByIdAndUserIdForUpdate(id, userId)).willReturn(Optional.of(existing));
         givenAccount(AccountType.CHECKING, "USD", true);
 
         assertThatThrownBy(() -> service.update(id, request("Phone", 5, "USD", accountId)))
@@ -290,7 +347,7 @@ class BillServiceTest {
     void updateReplacesFieldsAndKeepsCreatedAt() {
         UUID id = UUID.randomUUID();
         Bill existing = stored(id, "Phone", 5).toBuilder().accountId(accountId).build();
-        given(billRepository.findByIdAndUserId(id, userId)).willReturn(Optional.of(existing));
+        given(billRepository.findByIdAndUserIdForUpdate(id, userId)).willReturn(Optional.of(existing));
         given(billRepository.update(any())).willReturn(1);
 
         BillResponse updated = service.update(id, request(" Mobile ", 10, "eur", null));
@@ -313,7 +370,7 @@ class BillServiceTest {
     @Test
     void updateChecksTheNewAccount() {
         UUID id = UUID.randomUUID();
-        given(billRepository.findByIdAndUserId(id, userId)).willReturn(Optional.of(stored(id, "Phone", 5)));
+        given(billRepository.findByIdAndUserIdForUpdate(id, userId)).willReturn(Optional.of(stored(id, "Phone", 5)));
         givenAccount(AccountType.LOAN, "USD");
 
         assertThatThrownBy(() -> service.update(id, request("Phone", 5, "USD", accountId)))
@@ -325,7 +382,7 @@ class BillServiceTest {
     @Test
     void updateOfMissingBillIsNotFound() {
         UUID id = UUID.randomUUID();
-        given(billRepository.findByIdAndUserId(id, userId)).willReturn(Optional.empty());
+        given(billRepository.findByIdAndUserIdForUpdate(id, userId)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.update(id, request("Phone", 5, "USD", null)))
                 .isInstanceOf(NotFoundException.class)
@@ -336,7 +393,7 @@ class BillServiceTest {
     @Test
     void updateOfBillDeletedMeanwhileIsNotFound() {
         UUID id = UUID.randomUUID();
-        given(billRepository.findByIdAndUserId(id, userId)).willReturn(Optional.of(stored(id, "Phone", 5)));
+        given(billRepository.findByIdAndUserIdForUpdate(id, userId)).willReturn(Optional.of(stored(id, "Phone", 5)));
         given(billRepository.update(any())).willReturn(0);
 
         assertThatThrownBy(() -> service.update(id, request("Phone", 5, "USD", null)))
@@ -347,7 +404,7 @@ class BillServiceTest {
     @Test
     void updateWithDuplicateNameIsConflict() {
         UUID id = UUID.randomUUID();
-        given(billRepository.findByIdAndUserId(id, userId)).willReturn(Optional.of(stored(id, "Phone", 5)));
+        given(billRepository.findByIdAndUserIdForUpdate(id, userId)).willReturn(Optional.of(stored(id, "Phone", 5)));
         willThrow(new DuplicateKeyException("dup")).given(billRepository).update(any());
 
         assertThatThrownBy(() -> service.update(id, request("Rent", 5, "USD", null)))

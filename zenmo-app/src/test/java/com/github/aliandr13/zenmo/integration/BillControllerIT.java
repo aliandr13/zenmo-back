@@ -236,8 +236,8 @@ class BillControllerIT {
         assertThat(phone.status()).isEqualTo(BillStatus.DUE); // new: the missed due date is before it existed
         assertThat(phone.paidThisCycle()).isEqualByComparingTo("0");
         assertThat(phone.lastPaidDate()).isNull();
-        // Created long ago, unpaid: overdue with the due date just passed.
-        jdbcTemplate.update("UPDATE bills SET created_at = now() - INTERVAL '1 year' WHERE id = ?", phone.id());
+        // Tracked for a year, unpaid: overdue with the due date just passed.
+        jdbcTemplate.update("UPDATE bills SET tracked_since = now() - INTERVAL '1 year' WHERE id = ?", phone.id());
         LocalDate today = LocalDate.now();
         BillResponse overdue = only(list());
         assertThat(overdue.status()).isEqualTo(BillStatus.OVERDUE);
@@ -288,6 +288,29 @@ class BillControllerIT {
         assertStatus(HttpStatus.BAD_REQUEST, () -> createTxn(expense(other.id(), "-10.00", today, phone.id())));
         token = mine;
         assertThat(only(list()).lastPaidDate()).isNull();
+    }
+
+    @Test
+    void currencyCannotChangeWhilePaymentsInTheOldOneAreLinked() {
+        AccountResponse checking = createAccount("Checking", AccountType.CHECKING, "USD");
+        BillResponse phone = create(new BillRequest("Phone", 5, BigDecimal.TEN, "USD", null));
+        TransactionResponse paid = createTxn(expense(checking.id(), "-10.00", LocalDate.now(), phone.id()));
+
+        assertStatus(HttpStatus.CONFLICT,
+                () -> update(phone.id(), new BillRequest("Phone", 5, BigDecimal.TEN, "EUR", null)));
+        assertThat(only(list()).currency()).isEqualTo("USD");
+
+        updateTxn(paid.id(), expense(checking.id(), "-10.00", LocalDate.now(), null));
+        assertThat(update(phone.id(), new BillRequest("Phone", 5, BigDecimal.TEN, "EUR", null)).currency())
+                .isEqualTo("EUR");
+    }
+
+    @Test
+    void trackingStartsWhenTheBillIsCreated() {
+        BillResponse phone = create(new BillRequest("Phone", 5, BigDecimal.TEN, "USD", null));
+
+        assertThat(jdbcTemplate.queryForObject("SELECT tracked_since = created_at FROM bills WHERE id = ?",
+                Boolean.class, phone.id())).isTrue();
     }
 
     private static BillResponse only(List<BillResponse> bills) {

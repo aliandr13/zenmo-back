@@ -35,10 +35,11 @@ public record BillResponse(
     /**
      * Builds a response from a bill and its payments, with the paid state as of {@code today}.
      *
-     * @param createdOn the day the bill was created, in the zone of {@code today}
+     * @param trackedFrom the day paid-state tracking started ({@link Bill#getTrackedSince()}), in the zone of
+     *     {@code today}
      */
-    public static BillResponse from(Bill b, BillPayments payments, LocalDate createdOn, LocalDate today) {
-        BillCycle.BillState state = BillCycle.state(b.getDueDay(), createdOn, today, payments.recent());
+    public static BillResponse from(Bill b, BillPayments payments, LocalDate trackedFrom, LocalDate today) {
+        BillCycle.BillState state = BillCycle.state(b.getDueDay(), trackedFrom, today, payments.recent());
         return new BillResponse(
                 b.getId(),
                 b.getName(),

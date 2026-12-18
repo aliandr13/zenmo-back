@@ -22,6 +22,24 @@ public interface BillRepository {
     Optional<Bill> findByIdAndUserId(UUID id, UUID userId);
 
     /**
+     * Like {@link #findByIdAndUserId}, but locks the row ({@code SELECT ... FOR NO KEY UPDATE}) until the surrounding
+     * transaction ends: a transaction linked to the bill meanwhile ({@link #findByIdAndUserIdForShare}) waits, so it
+     * is checked against the bill as saved.
+     */
+    Optional<Bill> findByIdAndUserIdForUpdate(UUID id, UUID userId);
+
+    /**
+     * Like {@link #findByIdAndUserId}, but takes a shared row lock ({@code SELECT ... FOR SHARE}) until the
+     * surrounding transaction ends, so the bill (its currency) can't change before a transaction linked to it is saved.
+     */
+    Optional<Bill> findByIdAndUserIdForShare(UUID id, UUID userId);
+
+    /**
+     * Returns whether a transaction linked to the bill has a currency other than {@code currency} (ignoring case).
+     */
+    boolean existsPaymentWithOtherCurrency(UUID id, UUID userId, String currency);
+
+    /**
      * Returns the payments (linked transactions, any status) of each of the user's bills that has one: the newest
      * date, and those dated on or after {@code from}, oldest first. Bills without a payment are left out.
      */

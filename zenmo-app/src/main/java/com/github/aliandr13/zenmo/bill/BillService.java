@@ -76,8 +76,8 @@ public class BillService {
     public BillResponse create(BillRequest request) {
         CurrentUser user = authFacade.currentUser();
         log.info("Bill create requested: dueDay={}, accountId={}", request.dueDay(), request.accountId());
-        Bill bill = toBill(UuidUtils.uuidV7(), user.userId(), request,
-                Instant.now(clock).truncatedTo(ChronoUnit.MICROS)); // as stored (TIMESTAMPTZ)
+        Instant now = Instant.now(clock).truncatedTo(ChronoUnit.MICROS); // as stored (TIMESTAMPTZ)
+        Bill bill = toBill(UuidUtils.uuidV7(), user.userId(), request, now).toBuilder().trackedSince(now).build();
         validateAccount("create", null, user, bill, null);
         try {
             billRepository.save(bill);
@@ -90,15 +90,29 @@ public class BillService {
 
     /**
      * Replaces a bill of the current user (full replace: a {@code null} {@code accountId} clears the paying account).
-     * A name another bill of the user has (case-insensitive) is rejected with a {@link ConflictException}.
+     * A name another bill of the user has (case-insensitive), or a new currency while transactions in another one are
+     * linked to the bill, is rejected with a {@link ConflictException}.
+     *
+     * <p>The bill is locked first ({@code FOR NO KEY UPDATE}): a transaction being linked to it share-locks it, so
+     * either that one waits and is checked against the new currency, or this update sees it. Taken before the paying
+     * account's lock; a transaction edit locks its account before the bill, and the rare deadlock of the two is a 409
+     * (please retry).
      */
     @Transactional
     public BillResponse update(UUID id, BillRequest request) {
         CurrentUser user = authFacade.currentUser();
         log.info("Bill update requested: id={}, dueDay={}, accountId={}", id, request.dueDay(), request.accountId());
-        Bill existing = billRepository.findByIdAndUserId(id, user.userId())
+        Bill existing = billRepository.findByIdAndUserIdForUpdate(id, user.userId())
                 .orElseThrow(() -> rejected("update", id, new NotFoundException(BILL_NOT_FOUND)));
-        Bill bill = toBill(id, user.userId(), request, existing.getCreatedAt());
+        Bill bill = toBill(id, user.userId(), request, existing.getCreatedAt()).toBuilder()
+                .trackedSince(existing.getTrackedSince())
+                .build();
+        if (!bill.getCurrency().equalsIgnoreCase(existing.getCurrency())
+                && billRepository.existsPaymentWithOtherCurrency(id, user.userId(), bill.getCurrency())) {
+            // The paid amount would add up two currencies.
+            throw rejected("update", id, new ConflictException("This bill has payments in " + existing.getCurrency()
+                    + "; unlink them before changing its currency"));
+        }
         validateAccount("update", id, user, bill, existing.getAccountId());
         int updated;
         try {
@@ -107,7 +121,7 @@ public class BillService {
             throw rejected("update", id, new ConflictException(DUPLICATE_NAME, e));
         }
         if (updated == 0) {
-            // Deleted between the read and the update (DELETE does not wait for this transaction).
+            // Not expected: the row is locked since the read. Kept as the guard every UPDATE here has.
             throw rejected("update", id, new NotFoundException(BILL_NOT_FOUND));
         }
         log.info("Bill updated: id={}", id);
@@ -128,7 +142,7 @@ public class BillService {
     }
 
     private BillResponse response(Bill bill, BillPayments payments, LocalDate today) {
-        return BillResponse.from(bill, payments, LocalDate.ofInstant(bill.getCreatedAt(), clock.getZone()), today);
+        return BillResponse.from(bill, payments, LocalDate.ofInstant(bill.getTrackedSince(), clock.getZone()), today);
     }
 
     private static Bill toBill(UUID id, UUID userId, BillRequest request, Instant createdAt) {
