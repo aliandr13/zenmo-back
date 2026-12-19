@@ -10,7 +10,10 @@ import java.time.LocalDate;
 import java.util.UUID;
 
 /**
- * Request DTO for creating or updating a transaction.
+ * Request DTO for creating or updating a transaction. Full replace: a {@code null} {@code billId} unlinks the bill.
+ *
+ * @param billId optional bill of the current user this expense pays: only with a negative amount, in the bill's
+ *     currency
  */
 public record TransactionRequest(
         @NotNull UUID accountId,
@@ -24,6 +27,7 @@ public record TransactionRequest(
         @NotBlank @Size(min = 3, max = 3) String currency,
         @Size(max = 500) String description,
         @Size(max = 200) String merchant,
-        @NotNull TransactionStatus status
+        @NotNull TransactionStatus status,
+        UUID billId
 ) {
 }

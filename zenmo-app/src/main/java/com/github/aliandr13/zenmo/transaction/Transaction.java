@@ -44,4 +44,9 @@ public class Transaction {
      * {@code null} otherwise. Such transactions are changed only through the loan payment endpoints.
      */
     private UUID loanPaymentId;
+    /**
+     * The bill this expense pays; {@code null} otherwise. Only a plain expense (negative amount, not a transfer leg or
+     * a loan payment part) can pay a bill.
+     */
+    private UUID billId;
 }

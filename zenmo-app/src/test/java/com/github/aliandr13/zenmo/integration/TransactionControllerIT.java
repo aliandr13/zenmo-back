@@ -98,7 +98,7 @@ class TransactionControllerIT {
                 "USD",
                 "Coffee shop",
                 null,
-                TransactionStatus.POSTED
+                TransactionStatus.POSTED, null
         );
         TransactionResponse created = client.post()
                 .uri(base() + "/api/transactions")
@@ -216,7 +216,7 @@ class TransactionControllerIT {
 
         updateTransaction(token, pending.id(), new TransactionRequest(
                 account.id(), null, pending.transactionDate(), LocalDate.now(), new BigDecimal("-50.00"), "USD",
-                null, null, TransactionStatus.POSTED));
+                null, null, TransactionStatus.POSTED, null));
         AccountResponse after = getAccount(token, account.id());
         assertThat(after.pendingTotal()).isEqualByComparingTo("-30.25");
         assertThat(after.currentBalance()).isEqualByComparingTo("851.00");
@@ -265,7 +265,7 @@ class TransactionControllerIT {
 
         TransactionResponse posted = updateTransaction(token, pending.id(), new TransactionRequest(
                 account.id(), null, pending.transactionDate(), postDate, new BigDecimal("-50.00"), "USD",
-                "Groceries", null, TransactionStatus.POSTED));
+                "Groceries", null, TransactionStatus.POSTED, null));
         assertThat(posted.id()).isEqualTo(pending.id());
         assertThat(posted.status()).isEqualTo(TransactionStatus.POSTED);
         assertThat(posted.postDate()).isEqualTo(postDate);
@@ -281,12 +281,12 @@ class TransactionControllerIT {
 
         updateTransaction(token, pending.id(), new TransactionRequest(
                 account.id(), null, pending.transactionDate(), postDate, new BigDecimal("-80.00"), "USD",
-                null, null, TransactionStatus.POSTED));
+                null, null, TransactionStatus.POSTED, null));
         assertThat(getAccount(token, account.id()).currentBalance()).isEqualByComparingTo("920.00");
 
         TransactionResponse backToPending = updateTransaction(token, pending.id(), new TransactionRequest(
                 account.id(), null, pending.transactionDate(), postDate, new BigDecimal("-80.00"), "USD",
-                null, null, TransactionStatus.PENDING));
+                null, null, TransactionStatus.PENDING, null));
         assertThat(backToPending.postDate()).isNull();
         assertThat(getAccount(token, account.id()).currentBalance()).isEqualByComparingTo("1000.00");
     }
@@ -298,7 +298,7 @@ class TransactionControllerIT {
                 new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null));
         TransactionRequest noPostDate = new TransactionRequest(
                 account.id(), null, LocalDate.now(), null, new BigDecimal("-50.00"), "USD",
-                null, null, TransactionStatus.POSTED);
+                null, null, TransactionStatus.POSTED, null);
 
         assertThatThrownBy(() -> IntegrationTestRestClient.create().post()
                 .uri(base() + "/api/transactions")
@@ -315,7 +315,7 @@ class TransactionControllerIT {
                 .isInstanceOf(HttpClientErrorException.BadRequest.class);
         TransactionRequest postDateBeforeTransactionDate = new TransactionRequest(
                 account.id(), null, LocalDate.now(), LocalDate.now().minusDays(1), new BigDecimal("-50.00"), "USD",
-                null, null, TransactionStatus.POSTED);
+                null, null, TransactionStatus.POSTED, null);
         assertThatThrownBy(() -> updateTransaction(token, pending.id(), postDateBeforeTransactionDate))
                 .isInstanceOf(HttpClientErrorException.BadRequest.class);
         assertThat(getAccount(token, account.id()).currentBalance()).isEqualByComparingTo("1000.00");
@@ -332,7 +332,7 @@ class TransactionControllerIT {
 
         assertThatThrownBy(() -> updateTransaction(otherToken, txn.id(), new TransactionRequest(
                 account.id(), null, LocalDate.now(), LocalDate.now(), new BigDecimal("-50.00"), "USD",
-                null, null, TransactionStatus.POSTED)))
+                null, null, TransactionStatus.POSTED, null)))
                 .isInstanceOf(HttpClientErrorException.NotFound.class);
         assertThat(getAccount(ownerToken, account.id()).currentBalance()).isEqualByComparingTo("1000.00");
     }
@@ -352,7 +352,7 @@ class TransactionControllerIT {
                 new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null));
         TransactionRequest withForeignCategory = new TransactionRequest(
                 account.id(), foreignCategory.id(), LocalDate.now(), LocalDate.now(), new BigDecimal("-50.00"), "USD",
-                null, null, TransactionStatus.POSTED);
+                null, null, TransactionStatus.POSTED, null);
 
         assertThatThrownBy(() -> IntegrationTestRestClient.create().post()
                 .uri(base() + "/api/transactions")
@@ -379,7 +379,7 @@ class TransactionControllerIT {
                 createTransaction(token, account.id(), "-50.00", "USD", TransactionStatus.PENDING);
         TransactionRequest post = new TransactionRequest(
                 account.id(), null, pending.transactionDate(), LocalDate.now(), new BigDecimal("-50.00"), "USD",
-                null, null, TransactionStatus.POSTED);
+                null, null, TransactionStatus.POSTED, null);
 
         runConcurrently(8, () -> updateTransaction(token, pending.id(), post));
 
@@ -502,7 +502,7 @@ class TransactionControllerIT {
         LocalDate postDate = status == TransactionStatus.POSTED ? LocalDate.now() : null;
         TransactionRequest request = new TransactionRequest(
                 accountId, null, LocalDate.now(), postDate, new BigDecimal(amount), currency,
-                null, null, status);
+                null, null, status, null);
         return IntegrationTestRestClient.create().post()
                 .uri(base() + "/api/transactions")
                 .contentType(MediaType.APPLICATION_JSON)

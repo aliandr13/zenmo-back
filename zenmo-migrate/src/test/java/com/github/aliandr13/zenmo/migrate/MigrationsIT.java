@@ -184,19 +184,71 @@ class MigrationsIT {
         }
     }
 
+    @Test
+    void onlyAPlainExpensePaysABillAndDeletingTheBillKeepsTheTransaction() throws SQLException {
+        UUID bill = insertBill("Phone", 5, "30.00", null);
+        UUID payment = insertBillPayment(bill, checking, "-30.00", null);
+
+        assertSqlState("23514", () -> insertBillPayment(bill, checking, "30.00", null));
+        assertSqlState("23514", () -> insertBillPayment(bill, checking, "-30.00", UUID.randomUUID()));
+        try (Connection c = connect(); Statement st = c.createStatement()) {
+            st.executeUpdate("DELETE FROM bills WHERE id = '" + bill + "'");
+            try (ResultSet rs = st.executeQuery("SELECT bill_id FROM transactions WHERE id = '" + payment + "'")) {
+                assertThat(rs.next()).isTrue();
+                assertThat(rs.getObject(1)).isNull();
+            }
+        }
+    }
+
+    @Test
+    void billTrackedSinceDefaultsToNow() throws SQLException {
+        // The API always sets it (created_at, or the time of a due day change); the default is for rows inserted in SQL.
+        UUID bill = insertBill("Rent", 1, "900.00", null);
+        try (Connection c = connect(); Statement st = c.createStatement();
+                ResultSet rs = st.executeQuery("SELECT tracked_since > now() - INTERVAL '1 hour' FROM bills WHERE id = '"
+                        + bill + "'")) {
+            rs.next();
+            assertThat(rs.getBoolean(1)).isTrue();
+        }
+    }
+
+    /** Inserts a transaction linked to a bill (and to a transfer, when {@code transferId} is given). */
+    private static UUID insertBillPayment(UUID billId, UUID accountId, String amount, UUID transferId)
+            throws SQLException {
+        try (Connection c = connect(); PreparedStatement ps = c.prepareStatement(
+                """
+                INSERT INTO transactions (user_id, account_id, transaction_date, amount, currency, status, bill_id,
+                                          transfer_id)
+                VALUES (?, ?, CURRENT_DATE, ?, 'USD', 'PENDING', ?, ?) RETURNING id
+                """)) {
+            ps.setObject(1, TEST_USER);
+            ps.setObject(2, accountId);
+            ps.setBigDecimal(3, new BigDecimal(amount));
+            ps.setObject(4, billId);
+            ps.setObject(5, transferId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getObject(1, UUID.class);
+            }
+        }
+    }
+
     /** Inserts a bill without an id, so the {@code uuidv7()} default is used. */
-    private static void insertBill(String name, int dueDay, String amount, UUID accountId) throws SQLException {
+    private static UUID insertBill(String name, int dueDay, String amount, UUID accountId) throws SQLException {
         try (Connection c = connect(); PreparedStatement ps = c.prepareStatement(
                 """
                 INSERT INTO bills (user_id, name, due_day, expected_amount, currency, account_id)
-                VALUES (?, ?, ?, ?, 'USD', ?)
+                VALUES (?, ?, ?, ?, 'USD', ?) RETURNING id
                 """)) {
             ps.setObject(1, TEST_USER);
             ps.setString(2, name);
             ps.setInt(3, dueDay);
             ps.setBigDecimal(4, new BigDecimal(amount));
             ps.setObject(5, accountId);
-            ps.executeUpdate();
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getObject(1, UUID.class);
+            }
         }
     }
 

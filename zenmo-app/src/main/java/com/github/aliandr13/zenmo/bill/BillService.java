@@ -17,6 +17,7 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
@@ -24,8 +25,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Application service for recurring monthly bills. The next due date is computed on read from "today" of the
- * request's {@link Clock}.
+ * Application service for recurring monthly bills. The paid state and the next due date are computed on read from the
+ * linked transactions and "today" of the request's {@link Clock} (see {@link BillCycle#state}).
  */
 @Slf4j
 @Service
@@ -52,14 +53,18 @@ public class BillService {
     }
 
     /**
-     * Returns all bills of the current user, ordered by name.
+     * Returns all bills of the current user, ordered by name, with their paid state (two queries for any number of
+     * bills).
      */
     @Transactional(readOnly = true)
     public List<BillResponse> list() {
         CurrentUser user = authFacade.currentUser();
         LocalDate today = LocalDate.now(clock);
-        return billRepository.findByUserIdOrderByName(user.userId()).stream()
-                .map(b -> BillResponse.from(b, today))
+        List<Bill> bills = billRepository.findByUserIdOrderByName(user.userId());
+        Map<UUID, BillPayments> payments = bills.isEmpty() ? Map.of()
+                : billRepository.findPaymentsByUserId(user.userId(), BillCycle.paymentsFrom(today));
+        return bills.stream()
+                .map(b -> response(b, payments.getOrDefault(b.getId(), BillPayments.NONE), today))
                 .toList();
     }
 
@@ -71,8 +76,8 @@ public class BillService {
     public BillResponse create(BillRequest request) {
         CurrentUser user = authFacade.currentUser();
         log.info("Bill create requested: dueDay={}, accountId={}", request.dueDay(), request.accountId());
-        Bill bill = toBill(UuidUtils.uuidV7(), user.userId(), request,
-                Instant.now(clock).truncatedTo(ChronoUnit.MICROS)); // as stored (TIMESTAMPTZ)
+        Instant now = Instant.now(clock).truncatedTo(ChronoUnit.MICROS); // as stored (TIMESTAMPTZ)
+        Bill bill = toBill(UuidUtils.uuidV7(), user.userId(), request, now).toBuilder().trackedSince(now).build();
         validateAccount("create", null, user, bill, null);
         try {
             billRepository.save(bill);
@@ -80,20 +85,38 @@ public class BillService {
             throw rejected("create", null, new ConflictException(DUPLICATE_NAME, e));
         }
         log.info("Bill created: id={}", bill.getId());
-        return BillResponse.from(bill, LocalDate.now(clock));
+        return response(bill, BillPayments.NONE, LocalDate.now(clock));
     }
 
     /**
      * Replaces a bill of the current user (full replace: a {@code null} {@code accountId} clears the paying account).
-     * A name another bill of the user has (case-insensitive) is rejected with a {@link ConflictException}.
+     * A name another bill of the user has (case-insensitive), or a new currency while transactions in another one are
+     * linked to the bill, is rejected with a {@link ConflictException}.
+     *
+     * <p>The bill is locked first ({@code FOR NO KEY UPDATE}): a transaction being linked to it share-locks it, so
+     * either that one waits and is checked against the new currency, or this update sees it. Taken before the paying
+     * account's lock; a transaction edit locks its account before the bill, and the rare deadlock of the two is a 409
+     * (please retry).
      */
     @Transactional
     public BillResponse update(UUID id, BillRequest request) {
         CurrentUser user = authFacade.currentUser();
         log.info("Bill update requested: id={}, dueDay={}, accountId={}", id, request.dueDay(), request.accountId());
-        Bill existing = billRepository.findByIdAndUserId(id, user.userId())
+        Bill existing = billRepository.findByIdAndUserIdForUpdate(id, user.userId())
                 .orElseThrow(() -> rejected("update", id, new NotFoundException(BILL_NOT_FOUND)));
-        Bill bill = toBill(id, user.userId(), request, existing.getCreatedAt());
+        // A new due day re-sorts the past payments into other cycles, so a bill paid on time could turn OVERDUE: the
+        // tracking restarts, as for a new bill.
+        Instant trackedSince = request.dueDay() == existing.getDueDay() ? existing.getTrackedSince()
+                : Instant.now(clock).truncatedTo(ChronoUnit.MICROS);
+        Bill bill = toBill(id, user.userId(), request, existing.getCreatedAt()).toBuilder()
+                .trackedSince(trackedSince)
+                .build();
+        if (!bill.getCurrency().equalsIgnoreCase(existing.getCurrency())
+                && billRepository.existsPaymentWithOtherCurrency(id, user.userId(), bill.getCurrency())) {
+            // The paid amount would add up two currencies.
+            throw rejected("update", id, new ConflictException("This bill has payments in " + existing.getCurrency()
+                    + "; unlink them before changing its currency"));
+        }
         validateAccount("update", id, user, bill, existing.getAccountId());
         int updated;
         try {
@@ -102,22 +125,34 @@ public class BillService {
             throw rejected("update", id, new ConflictException(DUPLICATE_NAME, e));
         }
         if (updated == 0) {
-            // Deleted between the read and the update (DELETE does not wait for this transaction).
+            // Not expected: the row is locked since the read. Kept as the guard every UPDATE here has.
             throw rejected("update", id, new NotFoundException(BILL_NOT_FOUND));
         }
         log.info("Bill updated: id={}", id);
-        return BillResponse.from(bill, LocalDate.now(clock));
+        LocalDate today = LocalDate.now(clock);
+        return response(bill, billRepository.findPaymentsByIdAndUserId(id, user.userId(),
+                BillCycle.paymentsFrom(today)), today);
     }
 
     /**
-     * Deletes a bill of the current user. Idempotent: a missing bill (or one of another user) is a no-op.
+     * Deletes a bill of the current user. Idempotent: a missing bill (or one of another user) is a no-op. Its linked
+     * transactions stay, unlinked ({@code ON DELETE SET NULL}).
+     *
+     * <p>The linked transactions are locked before the bill, the order a transaction edit takes (its row, then the
+     * bill {@code FOR SHARE}): deleting the bill first would lock it and then wait for the rows to unlink them, while
+     * an edit holding a row waits for the bill, a deadlock (409 instead of 204).
      */
     @Transactional
     public void delete(UUID id) {
         CurrentUser user = authFacade.currentUser();
         log.info("Bill delete requested: id={}", id);
+        billRepository.lockPaymentsByIdAndUserId(id, user.userId());
         int deleted = billRepository.deleteByIdAndUserId(id, user.userId());
         log.info("Bill delete done: id={}, deleted={}", id, deleted);
+    }
+
+    private BillResponse response(Bill bill, BillPayments payments, LocalDate today) {
+        return BillResponse.from(bill, payments, LocalDate.ofInstant(bill.getTrackedSince(), clock.getZone()), today);
     }
 
     private static Bill toBill(UUID id, UUID userId, BillRequest request, Instant createdAt) {

@@ -2,6 +2,8 @@ package com.github.aliandr13.zenmo.transaction;
 
 import com.github.aliandr13.zenmo.account.Account;
 import com.github.aliandr13.zenmo.account.AccountType;
+import com.github.aliandr13.zenmo.bill.Bill;
+import com.github.aliandr13.zenmo.bill.BillRepository;
 import com.github.aliandr13.zenmo.common.ConflictException;
 import com.github.aliandr13.zenmo.common.NotFoundException;
 import com.github.aliandr13.zenmo.repository.AccountRepository;
@@ -35,6 +37,7 @@ public class TransactionService {
     private final TransactionRepository transactionRepository;
     private final AccountRepository accountRepository;
     private final CategoryRepository categoryRepository;
+    private final BillRepository billRepository;
     private final AuthFacade authFacade;
 
     /**
@@ -44,10 +47,12 @@ public class TransactionService {
             TransactionRepository transactionRepository,
             AccountRepository accountRepository,
             CategoryRepository categoryRepository,
+            BillRepository billRepository,
             AuthFacade authFacade) {
         this.transactionRepository = transactionRepository;
         this.accountRepository = accountRepository;
         this.categoryRepository = categoryRepository;
+        this.billRepository = billRepository;
         this.authFacade = authFacade;
     }
 
@@ -205,9 +210,10 @@ public class TransactionService {
 
     /**
      * Checks that the account (and the category, if given) exist and belong to the user, that it is not a loan, that
-     * the currency matches the account, and that a POSTED transaction has a post date that is not before its
-     * transaction date. {@code accounts} looks up an account of the user by id (an update passes the locked ones).
-     * Rejections are logged with the operation ({@code create}/{@code update}).
+     * the currency matches the account, that a POSTED transaction has a post date that is not before its transaction
+     * date, and that a transaction paying a bill is an expense in the currency of a bill of the user. {@code accounts}
+     * looks up an account of the user by id (an update passes the locked ones). Rejections are logged with the
+     * operation ({@code create}/{@code update}).
      */
     private void validate(String operation, UUID txnId, TransactionRequest request, CurrentUser user,
             Function<UUID, Optional<Account>> accounts) {
@@ -227,6 +233,9 @@ public class TransactionService {
                 && !categoryRepository.existsByIdAndUserId(request.categoryId(), user.userId())) {
             throw rejected(operation, txnId, new NotFoundException("Category not found"));
         }
+        if (request.billId() != null) {
+            validateBill(operation, txnId, request, user);
+        }
         if (request.status() == TransactionStatus.POSTED && request.postDate() == null) {
             throw rejected(operation, txnId,
                     new IllegalArgumentException("Posted date is required when status is POSTED"));
@@ -235,6 +244,24 @@ public class TransactionService {
         if (request.status() == TransactionStatus.POSTED && request.postDate().isBefore(request.transactionDate())) {
             throw rejected(operation, txnId,
                     new IllegalArgumentException("Posted date cannot be before the transaction date"));
+        }
+    }
+
+    /**
+     * Checks the bill a transaction pays. The bill is share-locked until the transaction is saved, so its currency
+     * can't change in between (a bill update waits) and it can't be deleted (the foreign key holds).
+     */
+    private void validateBill(String operation, UUID txnId, TransactionRequest request, CurrentUser user) {
+        // Same message for a missing bill and one of another user, so their ids are not disclosed.
+        Bill bill = billRepository.findByIdAndUserIdForShare(request.billId(), user.userId())
+                .orElseThrow(() -> rejected(operation, txnId, new IllegalArgumentException("Bill not found")));
+        if (request.amount().signum() >= 0) {
+            throw rejected(operation, txnId, new IllegalArgumentException("Only an expense can pay a bill"));
+        }
+        if (!bill.getCurrency().equalsIgnoreCase(request.currency())) {
+            throw rejected(operation, txnId, new IllegalArgumentException(
+                    "Transaction currency " + request.currency() + " does not match bill currency "
+                            + bill.getCurrency()));
         }
     }
 
@@ -277,7 +304,8 @@ public class TransactionService {
                 createdAt,
                 null,
                 null,
-                null
+                null,
+                request.billId()
         );
     }
 }

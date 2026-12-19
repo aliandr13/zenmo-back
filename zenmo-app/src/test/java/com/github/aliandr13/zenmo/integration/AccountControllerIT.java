@@ -295,7 +295,7 @@ class AccountControllerIT {
         AccountResponse account = create(token,
                 new AccountRequest("Checking", CHECKING, "USD", null, new BigDecimal("1000.00"), null, null));
         TransactionRequest purchase = new TransactionRequest(account.id(), null, LocalDate.now(), LocalDate.now(),
-                new BigDecimal("-10.00"), "USD", null, null, TransactionStatus.POSTED);
+                new BigDecimal("-10.00"), "USD", null, null, TransactionStatus.POSTED, null);
         int pairs = 20;
 
         List<Runnable> calls = new ArrayList<>();
