@@ -92,6 +92,26 @@ class BillCycleTest {
     }
 
     @Test
+    void aMissedMonthClearsOnceALaterMonthIsPaidOnTime() {
+        // Oct 15 missed; Nov 10 and Dec 10 are nearer their own due dates, so they pay Nov 15 and Dec 15.
+        LocalDate oct1 = LocalDate.of(2026, 10, 1);
+        String[] payments = {"2026-11-10", "2026-12-10"};
+        // Before Nov 15 the missed Oct 15 is still reported, with Nov's own payment.
+        assertState(state(15, oct1, "2026-11-11", payments), BillStatus.OVERDUE, "10", "2026-10-15");
+        // After Nov 15 (Nov paid): Oct 15 is dropped.
+        assertState(state(15, oct1, "2026-11-16", "2026-11-10"), BillStatus.DUE, "0", "2026-12-15");
+        assertState(state(15, oct1, "2026-12-16", payments), BillStatus.DUE, "0", "2027-01-15");
+    }
+
+    @Test
+    void theNearerDueDateDecidesWhatAPaymentAfterAMissedOnePays() {
+        // Cycle Oct 15 (excluded) .. Nov 15, 31 days: Oct 30 is 15 days after the missed date and 16 before Nov 15.
+        LocalDate oct1 = LocalDate.of(2026, 10, 1);
+        assertState(state(15, oct1, "2026-11-10", "2026-10-30"), BillStatus.DUE, "0", "2026-11-15");
+        assertState(state(15, oct1, "2026-11-10", "2026-10-31"), BillStatus.OVERDUE, "10", "2026-10-15");
+    }
+
+    @Test
     void alwaysPayingLateEachPaymentSettlesTheMonthBefore() {
         LocalDate sep1 = LocalDate.of(2026, 9, 1);
         String[] payments = {"2026-10-18", "2026-11-18", "2026-12-18"};

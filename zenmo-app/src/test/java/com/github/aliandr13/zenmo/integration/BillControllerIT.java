@@ -243,24 +243,26 @@ class BillControllerIT {
         assertThat(overdue.status()).isEqualTo(BillStatus.OVERDUE);
         assertThat(overdue.nextDueDate()).isBefore(today.plusDays(1)); // today, if the request crossed midnight
 
-        // A late payment settles the missed cycle: due again, on the next due date.
-        TransactionResponse late = createTxn(expense(checking.id(), "-40.00", today, phone.id()));
+        // A late payment (the day after the missed due date, nearer it than the next one) settles the missed cycle:
+        // due again, on the next due date.
+        LocalDate dayAfter = overdue.nextDueDate().plusDays(1);
+        TransactionResponse late = createTxn(expense(checking.id(), "-40.00", dayAfter, phone.id()));
         assertThat(late.billId()).isEqualTo(phone.id());
         assertThat(getTxn(late.id()).billId()).isEqualTo(phone.id());
         BillResponse due = only(list());
         assertThat(due.status()).isEqualTo(BillStatus.DUE);
-        assertThat(due.lastPaidDate()).isEqualTo(today);
+        assertThat(due.lastPaidDate()).isEqualTo(dayAfter);
         assertThat(due.nextDueDate()).isIn(nextDueDates(28, today));
 
         // The next payment pays the current cycle (pending counts too): the due date moves to next month.
-        TransactionResponse paid = createTxn(expense(checking.id(), "-45.00", today, phone.id()));
+        TransactionResponse paid = createTxn(expense(checking.id(), "-45.00", dayAfter, phone.id()));
         BillResponse settled = only(list());
         assertThat(settled.status()).isEqualTo(BillStatus.PAID);
         assertThat(settled.paidThisCycle()).isEqualByComparingTo("45.00");
         assertThat(settled.nextDueDate()).isAfter(due.nextDueDate());
 
         // Unlinking (full replace without billId) makes the cycle unpaid again.
-        TransactionRequest unlinked = expense(checking.id(), "-45.00", today, null);
+        TransactionRequest unlinked = expense(checking.id(), "-45.00", dayAfter, null);
         assertThat(updateTxn(paid.id(), unlinked).billId()).isNull();
         assertThat(only(list()).status()).isEqualTo(BillStatus.DUE);
 
