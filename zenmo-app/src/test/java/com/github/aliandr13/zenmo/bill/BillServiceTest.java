@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -111,7 +112,7 @@ class BillServiceTest {
         Bill longAgo = stored(water, "Water", 10).toBuilder().trackedSince(Instant.parse("2026-01-01T00:00:00Z")).build();
         given(billRepository.findByUserIdOrderByName(userId))
                 .willReturn(List.of(stored(phone, "Phone", 16), stored(rent, "Rent", 1), longAgo));
-        given(billRepository.findPaymentsByUserId(userId, LocalDate.of(2025, 11, 1))).willReturn(Map.of(
+        given(billRepository.findPaymentsByUserId(userId, LocalDate.of(2026, 10, 1))).willReturn(Map.of(
                 phone, new BillPayments(LocalDate.of(2026, 12, 3), List.of(
                         new BillPayment(LocalDate.of(2026, 12, 3), new BigDecimal("40.00"))))));
 
@@ -173,6 +174,19 @@ class BillServiceTest {
     }
 
     @Test
+    void newDueDayRestartsTheTracking() {
+        UUID id = UUID.randomUUID();
+        given(billRepository.findByIdAndUserIdForUpdate(id, userId)).willReturn(Optional.of(stored(id, "Phone", 5)));
+        given(billRepository.update(any())).willReturn(1);
+
+        service.update(id, request("Phone", 20, "USD", null));
+
+        ArgumentCaptor<Bill> saved = ArgumentCaptor.forClass(Bill.class);
+        verify(billRepository).update(saved.capture());
+        assertThat(saved.getValue().getTrackedSince()).isEqualTo(NOW.truncatedTo(ChronoUnit.MICROS));
+    }
+
+    @Test
     void currencyCannotChangeWhilePaymentsInTheOldOneAreLinked() {
         UUID id = UUID.randomUUID();
         given(billRepository.findByIdAndUserIdForUpdate(id, userId)).willReturn(Optional.of(stored(id, "Phone", 5)));
@@ -210,7 +224,7 @@ class BillServiceTest {
         UUID id = UUID.randomUUID();
         given(billRepository.findByIdAndUserIdForUpdate(id, userId)).willReturn(Optional.of(stored(id, "Phone", 20)));
         given(billRepository.update(any())).willReturn(1);
-        given(billRepository.findPaymentsByIdAndUserId(id, userId, LocalDate.of(2025, 11, 1))).willReturn(
+        given(billRepository.findPaymentsByIdAndUserId(id, userId, LocalDate.of(2026, 10, 1))).willReturn(
                 new BillPayments(LocalDate.of(2026, 12, 1), List.of(
                         new BillPayment(LocalDate.of(2026, 12, 1), new BigDecimal("45.50")))));
 

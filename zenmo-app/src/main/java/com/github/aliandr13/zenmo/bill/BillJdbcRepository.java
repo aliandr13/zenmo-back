@@ -59,7 +59,7 @@ public class BillJdbcRepository implements BillRepository {
             """;
     private static final String UPDATE =
             """
-            UPDATE bills SET name = ?, due_day = ?, expected_amount = ?, currency = ?, account_id = ?
+            UPDATE bills SET name = ?, due_day = ?, expected_amount = ?, currency = ?, account_id = ?, tracked_since = ?
             WHERE id = ? AND user_id = ?
             """;
     private static final String DELETE_BY_ID = "DELETE FROM bills WHERE id = ? AND user_id = ?";
@@ -165,6 +165,7 @@ public class BillJdbcRepository implements BillRepository {
                 bill.getExpectedAmount(),
                 bill.getCurrency(),
                 bill.getAccountId(),
+                Timestamp.from(bill.getTrackedSince()),
                 bill.getId(),
                 bill.getUserId());
     }

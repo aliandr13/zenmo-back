@@ -104,8 +104,12 @@ public class BillService {
         log.info("Bill update requested: id={}, dueDay={}, accountId={}", id, request.dueDay(), request.accountId());
         Bill existing = billRepository.findByIdAndUserIdForUpdate(id, user.userId())
                 .orElseThrow(() -> rejected("update", id, new NotFoundException(BILL_NOT_FOUND)));
+        // A new due day re-sorts the past payments into other cycles, so a bill paid on time could turn OVERDUE: the
+        // tracking restarts, as for a new bill.
+        Instant trackedSince = request.dueDay() == existing.getDueDay() ? existing.getTrackedSince()
+                : Instant.now(clock).truncatedTo(ChronoUnit.MICROS);
         Bill bill = toBill(id, user.userId(), request, existing.getCreatedAt()).toBuilder()
-                .trackedSince(existing.getTrackedSince())
+                .trackedSince(trackedSince)
                 .build();
         if (!bill.getCurrency().equalsIgnoreCase(existing.getCurrency())
                 && billRepository.existsPaymentWithOtherCurrency(id, user.userId(), bill.getCurrency())) {
