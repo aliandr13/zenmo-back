@@ -28,8 +28,8 @@ public class Bill {
     private UUID accountId;
     private Instant createdAt;
     /**
-     * When paid-state tracking started: cycles due before it count as paid. {@code createdAt} for a new bill; the
-     * migration time for bills that existed before #38.
+     * When paid-state tracking started: cycles due on or before its day count as paid. {@code createdAt} for a new
+     * bill, the time of the change when its due day changes.
      */
     private Instant trackedSince;
 }

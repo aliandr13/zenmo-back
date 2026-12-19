@@ -52,7 +52,7 @@ class MigrationsIT {
                 ResultSet rs = st.executeQuery(
                         "SELECT count(*), bool_and(success) FROM flyway_schema_history WHERE version IS NOT NULL")) {
             rs.next();
-            assertThat(rs.getInt(1)).isEqualTo(10);
+            assertThat(rs.getInt(1)).isEqualTo(9);
             assertThat(rs.getBoolean(2)).isTrue();
         }
     }
@@ -201,9 +201,8 @@ class MigrationsIT {
     }
 
     @Test
-    void existingBillsAreTrackedFromTheMigration() throws SQLException {
-        // The bill seeded below is inserted after V10, so it gets the default too: tracked from about now, whatever
-        // created_at says. (The API sets tracked_since = created_at for new bills.)
+    void billTrackedSinceDefaultsToNow() throws SQLException {
+        // The API always sets it (created_at, or the time of a due day change); the default is for rows inserted in SQL.
         UUID bill = insertBill("Rent", 1, "900.00", null);
         try (Connection c = connect(); Statement st = c.createStatement();
                 ResultSet rs = st.executeQuery("SELECT tracked_since > now() - INTERVAL '1 hour' FROM bills WHERE id = '"
