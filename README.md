@@ -67,7 +67,7 @@ Migrations:
 | V5      | `transactions`                                |
 | V6      | `statement` (drops `account.statement_balance`) |
 | V7      | `loan_payments`, `transactions.loan_payment_id` (loans) |
-| V8      | `bills` (recurring monthly bills)             |
+| V8      | `bills` (recurring monthly bills), `transactions.bill_id` (bill payments) |
 | V9      | Seed test user (`test@email.com`)             |
 
 ### 3. Configuration
@@ -293,10 +293,25 @@ Request body: `name` (required, max 200, trimmed, unique per user ignoring case,
 `currency` (required, 3-letter code, stored upper-case) and `accountId` (optional paying account: one of the user's own,
 not a loan, not archived unless the bill already uses it, in the bill's currency, else `400`; `PUT` without it clears
 it). Deleting the paying account keeps the bill without one; changing its currency is a `409` while bills in the old
-currency use it.
+currency use it. Changing a bill's own currency is a `409` while expenses in the old currency are linked to it.
+Deleting a bill keeps its linked expenses, unlinked.
 
-The response adds `nextDueDate`: the next due date on or after today (a bill due today is still upcoming), in the
-caller's time zone (`X-Time-Zone` header).
+An expense pays a bill through its `billId` (see [Transactions](#transactions)). The response adds the paid state,
+computed in the caller's time zone (`X-Time-Zone` header):
+
+| Field           | Description |
+|-----------------|-------------|
+| `status`        | `PAID`, `DUE` or `OVERDUE` (see below) |
+| `paidThisCycle` | Sum of the linked expenses (posted and pending) dated in the current cycle, positive; a late payment for the missed cycle before is not included |
+| `lastPaidDate`  | Date of the newest linked expense, or `null` |
+| `nextDueDate`   | `DUE`: the next due date on or after today (a bill due today is still upcoming); `PAID`: next month's; `OVERDUE`: the missed due date |
+
+A cycle runs from the day after the previous due date through the due date (a payment on the 3rd counts toward the
+15th). Only the current cycle and the one before count: the one before is missed when nothing is dated in it; then the
+current cycle's first payment, whatever its date, settles it late, and the others pay the current cycle; with none yet
+the bill is `OVERDUE`. Otherwise a payment in the current cycle makes it `PAID`, else it is `DUE`. A missed month never
+carries over; so after one late payment, a skipped next month isn't reported as overdue. Cycles due on or before the
+day the bill was created, or its due day last changed, count as paid.
 
 ### Categories
 
@@ -335,6 +350,7 @@ Request body:
 | `description`     | string  | No       | Max 500 chars; blank is stored as `null` |
 | `merchant`        | string  | No       | Max 200 chars           |
 | `status`          | enum    | Yes      | `PENDING`, `POSTED`     |
+| `billId`          | UUID    | No       | The bill this expense pays: one of the user's bills (else `400`), only with a negative `amount` in the bill's currency (else `400`). `PUT` is a full replace: without it the bill is unlinked |
 
 **Balance rules:** creating a `POSTED` transaction adds `amount` to the account's `currentBalance` (for every
 account type, so a credit card purchase makes its balance more negative). Deleting a `POSTED` transaction reverses
@@ -343,7 +359,7 @@ which covers pending → posted, amount changes and moving to another account. `
 balance.
 
 The response adds `transferId` and `counterpartAccountId` (the other side's account, `null` if it was deleted) for a
-side of a transfer, and `loanPaymentId` for a part of a loan payment. Those rows are changed only through
+side of a transfer, `loanPaymentId` for a part of a loan payment, and `billId` for an expense that pays a bill. Those rows are changed only through
 `/api/transfers` or the loan payment: `PUT` / `DELETE` of them here returns `409`. A transaction on a `LOAN` account
 (new or moved there) is a `400`: money moves on a loan only through its payments.
 
