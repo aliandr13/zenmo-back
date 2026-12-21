@@ -324,7 +324,7 @@ class StatementControllerIT {
                 .header(HttpHeaders.AUTHORIZATION, bearer())
                 .body(new TransactionRequest(accountId, null, postDate,
                         status == TransactionStatus.POSTED ? postDate : null, new BigDecimal(amount), "USD", null,
-                        null, status))
+                        null, status, null))
                 .retrieve()
                 .toBodilessEntity();
     }

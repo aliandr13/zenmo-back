@@ -162,7 +162,7 @@ class LoanPaymentControllerIT {
                 .contentType(MediaType.APPLICATION_JSON)
                 .header(HttpHeaders.AUTHORIZATION, bearer())
                 .body(new TransactionRequest(loan.id(), null, DAY, DAY, new BigDecimal("-1.00"), "USD", null, null,
-                        POSTED))
+                        POSTED, null))
                 .retrieve()
                 .toBodilessEntity())
                 .isInstanceOf(HttpClientErrorException.Conflict.class);
@@ -193,7 +193,7 @@ class LoanPaymentControllerIT {
                 .contentType(MediaType.APPLICATION_JSON)
                 .header(HttpHeaders.AUTHORIZATION, bearer())
                 .body(new TransactionRequest(loan.id(), null, DAY, DAY, new BigDecimal("-25.00"), "USD", "Late fee",
-                        null, POSTED))
+                        null, POSTED, null))
                 .retrieve()
                 .toBodilessEntity())
                 .isInstanceOf(HttpClientErrorException.BadRequest.class);

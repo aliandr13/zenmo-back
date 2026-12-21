@@ -27,4 +27,9 @@ public class Bill {
     /** Optional paying account. */
     private UUID accountId;
     private Instant createdAt;
+    /**
+     * When paid-state tracking started: cycles due on or before its day count as paid. {@code createdAt} for a new
+     * bill, the time of the change when its due day changes.
+     */
+    private Instant trackedSince;
 }

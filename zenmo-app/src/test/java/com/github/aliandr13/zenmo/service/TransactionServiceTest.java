@@ -2,6 +2,8 @@ package com.github.aliandr13.zenmo.service;
 
 import com.github.aliandr13.zenmo.account.Account;
 import com.github.aliandr13.zenmo.account.AccountType;
+import com.github.aliandr13.zenmo.bill.Bill;
+import com.github.aliandr13.zenmo.bill.BillRepository;
 import com.github.aliandr13.zenmo.common.ConflictException;
 import com.github.aliandr13.zenmo.common.NotFoundException;
 import com.github.aliandr13.zenmo.repository.AccountRepository;
@@ -26,6 +28,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -42,6 +45,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -56,6 +60,9 @@ class TransactionServiceTest {
 
     @Mock
     private CategoryRepository categoryRepository;
+
+    @Mock
+    private BillRepository billRepository;
 
     @Mock
     private AuthFacade authFacade;
@@ -85,7 +92,7 @@ class TransactionServiceTest {
                 Instant.now(),
                 null,
                 null,
-                null
+                null, null
         );
         given(transactionRepository.findByUserIdAndAccountIdOrderByTransactionDateDescCreatedAtDesc(
                 userId, accountId, pageable))
@@ -185,7 +192,7 @@ class TransactionServiceTest {
                 Instant.now(),
                 null,
                 null,
-                null
+                null, null
         );
         given(transactionRepository.findByIdAndUserId(txnId, userId)).willReturn(Optional.of(txn));
 
@@ -454,6 +461,125 @@ class TransactionServiceTest {
 
         assertThat(response.categoryId()).isEqualTo(categoryId);
         verify(transactionRepository).save(any(Transaction.class));
+    }
+
+    @Test
+    void createLinksAnExpenseToABillOfTheUser() {
+        UUID userId = UUID.randomUUID();
+        UUID accountId = UUID.randomUUID();
+        UUID billId = UUID.randomUUID();
+        givenUser(userId);
+        givenAccount(accountId, userId, AccountType.CHECKING, "USD");
+        givenBill(billId, userId, "usd");
+
+        TransactionResponse response = transactionService.create(withBill(
+                request(accountId, "-45.00", "USD", TransactionStatus.PENDING), billId));
+
+        assertThat(response.billId()).isEqualTo(billId);
+        ArgumentCaptor<Transaction> saved = ArgumentCaptor.forClass(Transaction.class);
+        verify(transactionRepository).save(saved.capture());
+        assertThat(saved.getValue().getBillId()).isEqualTo(billId);
+    }
+
+    @Test
+    void createRejectsABillThatIsNotTheUsers() {
+        UUID userId = UUID.randomUUID();
+        UUID accountId = UUID.randomUUID();
+        UUID billId = UUID.randomUUID();
+        givenUser(userId);
+        givenAccount(accountId, userId, AccountType.CHECKING, "USD");
+        given(billRepository.findByIdAndUserIdForShare(billId, userId)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> transactionService.create(withBill(
+                request(accountId, "-45.00", "USD", TransactionStatus.POSTED), billId)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Bill not found");
+        verify(transactionRepository, never()).save(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"45.00", "0.00"})
+    void createRejectsAnIncomeOrZeroPayingABill(String amount) {
+        UUID userId = UUID.randomUUID();
+        UUID accountId = UUID.randomUUID();
+        UUID billId = UUID.randomUUID();
+        givenUser(userId);
+        givenAccount(accountId, userId, AccountType.CHECKING, "USD");
+        givenBill(billId, userId, "USD");
+
+        assertThatThrownBy(() -> transactionService.create(withBill(
+                request(accountId, amount, "USD", TransactionStatus.POSTED), billId)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Only an expense can pay a bill");
+        verify(transactionRepository, never()).save(any());
+    }
+
+    @Test
+    void createRejectsAPaymentInAnotherCurrencyThanTheBill() {
+        UUID userId = UUID.randomUUID();
+        UUID accountId = UUID.randomUUID();
+        UUID billId = UUID.randomUUID();
+        givenUser(userId);
+        givenAccount(accountId, userId, AccountType.CHECKING, "EUR");
+        givenBill(billId, userId, "USD");
+
+        assertThatThrownBy(() -> transactionService.create(withBill(
+                request(accountId, "-45.00", "EUR", TransactionStatus.POSTED), billId)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Transaction currency EUR does not match bill currency USD");
+        verify(transactionRepository, never()).save(any());
+    }
+
+    @Test
+    void createWithoutABillDoesNotReadBills() {
+        UUID userId = UUID.randomUUID();
+        UUID accountId = UUID.randomUUID();
+        givenUser(userId);
+        givenAccount(accountId, userId, AccountType.CHECKING, "USD");
+
+        transactionService.create(request(accountId, "-45.00", "USD", TransactionStatus.POSTED));
+
+        verifyNoInteractions(billRepository);
+    }
+
+    @Test
+    void updateLinksAndUnlinksABill() {
+        UUID userId = UUID.randomUUID();
+        UUID accountId = UUID.randomUUID();
+        UUID txnId = UUID.randomUUID();
+        UUID billId = UUID.randomUUID();
+        Transaction existing = txn(txnId, userId, accountId, "-45.00", TransactionStatus.PENDING);
+        givenUser(userId);
+        givenTxn(txnId, userId, Optional.of(existing));
+        givenAccount(accountId, userId, AccountType.CHECKING, "USD");
+        givenBill(billId, userId, "USD");
+        given(transactionRepository.update(any(Transaction.class))).willReturn(1);
+        TransactionRequest unlinked = request(accountId, "-45.00", "USD", TransactionStatus.PENDING);
+
+        assertThat(transactionService.update(txnId, withBill(unlinked, billId)).billId()).isEqualTo(billId);
+        assertThat(transactionService.update(txnId, unlinked).billId()).isNull(); // full replace
+
+        ArgumentCaptor<Transaction> updated = ArgumentCaptor.forClass(Transaction.class);
+        verify(transactionRepository, times(2)).update(updated.capture());
+        assertThat(updated.getAllValues()).extracting(Transaction::getBillId).containsExactly(billId, null);
+    }
+
+    @Test
+    void updateRejectsAnIncomePayingABill() {
+        UUID userId = UUID.randomUUID();
+        UUID accountId = UUID.randomUUID();
+        UUID txnId = UUID.randomUUID();
+        UUID billId = UUID.randomUUID();
+        givenUser(userId);
+        givenTxn(txnId, userId, Optional.of(txn(txnId, userId, accountId, "-45.00", TransactionStatus.PENDING)));
+        givenAccount(accountId, userId, AccountType.CHECKING, "USD");
+        givenBill(billId, userId, "USD");
+
+        assertThatThrownBy(() -> transactionService.update(txnId, withBill(
+                request(accountId, "45.00", "USD", TransactionStatus.PENDING), billId)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Only an expense can pay a bill");
+        verify(transactionRepository, never()).update(any());
     }
 
     @Test
@@ -953,7 +1079,7 @@ class TransactionServiceTest {
             UUID accountId, String amount, String currency, TransactionStatus status, LocalDate postDate) {
         return new TransactionRequest(
                 accountId, null, LocalDate.of(2026, 11, 1), postDate, new BigDecimal(amount), currency, "desc",
-                "merchant", status);
+                "merchant", status, null);
     }
 
     private static TransactionRequest request(
@@ -967,13 +1093,30 @@ class TransactionServiceTest {
                 currency,
                 description,
                 "merchant",
-                status
+                status, null
         );
+    }
+
+    private void givenBill(UUID billId, UUID userId, String currency) {
+        given(billRepository.findByIdAndUserIdForShare(billId, userId)).willReturn(Optional.of(Bill.builder()
+                .id(billId)
+                .userId(userId)
+                .name("Phone")
+                .dueDay(15)
+                .expectedAmount(new BigDecimal("45.00"))
+                .currency(currency)
+                .createdAt(Instant.now())
+                .build()));
+    }
+
+    private static TransactionRequest withBill(TransactionRequest r, UUID billId) {
+        return new TransactionRequest(r.accountId(), r.categoryId(), r.transactionDate(), r.postDate(), r.amount(),
+                r.currency(), r.description(), r.merchant(), r.status(), billId);
     }
 
     private static TransactionRequest withCategory(TransactionRequest r, UUID categoryId) {
         return new TransactionRequest(r.accountId(), categoryId, r.transactionDate(), r.postDate(), r.amount(),
-                r.currency(), r.description(), r.merchant(), r.status());
+                r.currency(), r.description(), r.merchant(), r.status(), null);
     }
 
     private static Transaction txn(UUID id, UUID userId, UUID accountId, String amount, TransactionStatus status) {
@@ -992,7 +1135,7 @@ class TransactionServiceTest {
                 Instant.now(),
                 null,
                 null,
-                null
+                null, null
         );
     }
 }

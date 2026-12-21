@@ -107,14 +107,14 @@ public class TransactionJdbcRepository implements TransactionRepository {
             """
             INSERT INTO transactions (id, user_id, account_id, category_id, transaction_date, post_date, amount,
                                       currency, description, merchant, status, created_at, transfer_id,
-                                      loan_payment_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                      loan_payment_id, bill_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """;
     private static final String UPDATE =
             """
             UPDATE transactions
             SET account_id = ?, category_id = ?, transaction_date = ?, post_date = ?, amount = ?, currency = ?,
-                description = ?, merchant = ?, status = ?
+                description = ?, merchant = ?, status = ?, bill_id = ?
             WHERE id = ? AND user_id = ?
             """;
 
@@ -218,7 +218,8 @@ public class TransactionJdbcRepository implements TransactionRepository {
                 txn.getStatus().name(),
                 Timestamp.from(txn.getCreatedAt()),
                 txn.getTransferId(),
-                txn.getLoanPaymentId());
+                txn.getLoanPaymentId(),
+                txn.getBillId());
     }
 
     @Override
@@ -233,6 +234,7 @@ public class TransactionJdbcRepository implements TransactionRepository {
                 txn.getDescription(),
                 txn.getMerchant(),
                 txn.getStatus().name(),
+                txn.getBillId(),
                 txn.getId(),
                 txn.getUserId());
     }
@@ -282,7 +284,8 @@ public class TransactionJdbcRepository implements TransactionRepository {
                 .status(TransactionStatus.valueOf(rs.getString("status")))
                 .createdAt(rs.getTimestamp("created_at").toInstant())
                 .transferId(toUuid(rs.getString("transfer_id")))
-                .loanPaymentId(toUuid(rs.getString("loan_payment_id")));
+                .loanPaymentId(toUuid(rs.getString("loan_payment_id")))
+                .billId(toUuid(rs.getString("bill_id")));
     }
 
     private static UUID toUuid(String value) {
