@@ -18,6 +18,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
@@ -78,7 +79,7 @@ public class BillService {
         log.info("Bill create requested: dueDay={}, accountId={}", request.dueDay(), request.accountId());
         Instant now = Instant.now(clock).truncatedTo(ChronoUnit.MICROS); // as stored (TIMESTAMPTZ)
         Bill bill = toBill(UuidUtils.uuidV7(), user.userId(), request, now).toBuilder().trackedSince(now).build();
-        validateAccount("create", null, user, bill, null);
+        checkAccount("create", null, bill, lockAccount(user, bill.getAccountId()), null);
         try {
             billRepository.save(bill);
         } catch (DuplicateKeyException e) {
@@ -93,15 +94,17 @@ public class BillService {
      * A name another bill of the user has (case-insensitive), or a new currency while transactions in another one are
      * linked to the bill, is rejected with a {@link ConflictException}.
      *
-     * <p>The bill is locked first ({@code FOR NO KEY UPDATE}): a transaction being linked to it share-locks it, so
-     * either that one waits and is checked against the new currency, or this update sees it. Taken before the paying
-     * account's lock; a transaction edit locks its account before the bill, and the rare deadlock of the two is a 409
-     * (please retry).
+     * <p>The new paying account is share-locked first, then the bill ({@code FOR NO KEY UPDATE}): a transaction being
+     * linked to the bill share-locks it, so either that one waits and is checked against the new currency, or this
+     * update sees it. Account before bill is the order a transaction create or edit (its account, then the bill) and
+     * an account delete (the account, then its bills) take, so neither can deadlock with this update.
      */
     @Transactional
     public BillResponse update(UUID id, BillRequest request) {
         CurrentUser user = authFacade.currentUser();
         log.info("Bill update requested: id={}, dueDay={}, accountId={}", id, request.dueDay(), request.accountId());
+        // Locked before the bill, but checked after it: a missing bill is a 404 whatever the account.
+        Optional<Account> account = lockAccount(user, request.accountId());
         Bill existing = billRepository.findByIdAndUserIdForUpdate(id, user.userId())
                 .orElseThrow(() -> rejected("update", id, new NotFoundException(BILL_NOT_FOUND)));
         // A new due day re-sorts the past payments into other cycles, so a bill paid on time could turn OVERDUE: the
@@ -117,7 +120,7 @@ public class BillService {
             throw rejected("update", id, new ConflictException("This bill has payments in " + existing.getCurrency()
                     + "; unlink them before changing its currency"));
         }
-        validateAccount("update", id, user, bill, existing.getAccountId());
+        checkAccount("update", id, bill, account, existing.getAccountId());
         int updated;
         try {
             updated = billRepository.update(bill);
@@ -169,19 +172,29 @@ public class BillService {
     }
 
     /**
-     * Ensures the paying account (if any) is the user's, not a loan, not archived (unless the bill already uses it),
-     * and in the bill's currency. A missing account and one of another user get the same message so account ids of
-     * other users are not disclosed. The account row is share-locked until the bill is saved, so a concurrent change of
-     * the account (currency, archive) or its delete waits: the checks still hold when the bill is written, and the FK
-     * can't fail. A share lock, not {@code FOR UPDATE}: transactions that reference the account aren't blocked.
+     * Share-locks the paying account of the user (none when {@code accountId} is {@code null}) until the bill is
+     * saved, so a concurrent change of the account (currency, archive) or its delete waits: the checks of
+     * {@link #checkAccount} still hold when the bill is written, and the FK can't fail. A share lock, not
+     * {@code FOR UPDATE}: transactions that reference the account aren't blocked.
+     */
+    private Optional<Account> lockAccount(CurrentUser user, UUID accountId) {
+        return accountId == null ? Optional.empty()
+                : accountRepository.findByIdAndUserIdForShare(accountId, user.userId());
+    }
+
+    /**
+     * Ensures the paying account (if the bill has one) is the user's, not a loan, not archived (unless the bill already
+     * uses it), and in the bill's currency. A missing account and one of another user get the same message so account
+     * ids of other users are not disclosed.
      *
+     * @param locked           the account {@link #lockAccount} found for the bill's account id
      * @param currentAccountId the account the bill uses now ({@code null} on create)
      */
-    private void validateAccount(String operation, UUID id, CurrentUser user, Bill bill, UUID currentAccountId) {
+    private void checkAccount(String operation, UUID id, Bill bill, Optional<Account> locked, UUID currentAccountId) {
         if (bill.getAccountId() == null) {
             return;
         }
-        Account account = accountRepository.findByIdAndUserIdForShare(bill.getAccountId(), user.userId())
+        Account account = locked
                 .orElseThrow(() -> rejected(operation, id, new IllegalArgumentException(ACCOUNT_NOT_FOUND)));
         if (account.getType() == AccountType.LOAN) {
             throw rejected(operation, id, new IllegalArgumentException("A loan cannot pay a bill"));

@@ -396,6 +396,34 @@ class BillServiceTest {
     }
 
     @Test
+    void updateLocksTheNewAccountBeforeTheBill() {
+        UUID id = UUID.randomUUID();
+        given(billRepository.findByIdAndUserIdForUpdate(id, userId)).willReturn(Optional.of(stored(id, "Phone", 5)));
+        givenAccount(AccountType.CHECKING, "USD");
+        given(billRepository.update(any())).willReturn(1);
+
+        service.update(id, request("Phone", 5, "USD", accountId));
+
+        // The order a transaction save takes (its account, then the bill FOR SHARE): the reverse could deadlock.
+        InOrder inOrder = inOrder(accountRepository, billRepository);
+        inOrder.verify(accountRepository).findByIdAndUserIdForShare(accountId, userId);
+        inOrder.verify(billRepository).findByIdAndUserIdForUpdate(id, userId);
+        inOrder.verify(billRepository).update(any());
+    }
+
+    @Test
+    void updateOfMissingBillIsNotFoundEvenWithAMissingAccount() {
+        UUID id = UUID.randomUUID();
+        given(billRepository.findByIdAndUserIdForUpdate(id, userId)).willReturn(Optional.empty());
+        given(accountRepository.findByIdAndUserIdForShare(accountId, userId)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.update(id, request("Phone", 5, "USD", accountId)))
+                .isInstanceOf(NotFoundException.class)
+                .hasMessage("Bill not found");
+        verify(billRepository, never()).update(any());
+    }
+
+    @Test
     void updateOfMissingBillIsNotFound() {
         UUID id = UUID.randomUUID();
         given(billRepository.findByIdAndUserIdForUpdate(id, userId)).willReturn(Optional.empty());

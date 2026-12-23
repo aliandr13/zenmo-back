@@ -21,6 +21,10 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,6 +36,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -53,6 +59,9 @@ class BillControllerIT {
     /** Archives accounts directly: the API has no way to archive one yet. */
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     private final RestClient client = IntegrationTestRestClient.create();
     private String token;
@@ -305,6 +314,49 @@ class BillControllerIT {
         updateTxn(paid.id(), expense(checking.id(), "-10.00", LocalDate.now(), null));
         assertThat(update(phone.id(), new BillRequest("Phone", 5, BigDecimal.TEN, "EUR", null)).currency())
                 .isEqualTo("EUR");
+    }
+
+    /**
+     * #55: a bill update takes the locks in the order a transaction save does (the account, then the bill), so the two
+     * can't deadlock. This test holds the account lock a transaction save takes, waits until the bill update blocks on
+     * it, then share-locks the bill, as {@code validateBill} does: had the update locked the bill first, that would
+     * deadlock.
+     */
+    @Test
+    void billUpdateLocksThePayingAccountBeforeTheBill() throws Exception {
+        AccountResponse checking = createAccount("Checking", AccountType.CHECKING, "USD");
+        BillResponse phone = create(new BillRequest("Phone", 5, BigDecimal.TEN, "USD", checking.id()));
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<BillResponse> updated = new TransactionTemplate(transactionManager).execute(tx -> {
+                jdbcTemplate.queryForObject("SELECT id FROM account WHERE id = ? FOR NO KEY UPDATE", UUID.class,
+                        checking.id());
+                Future<BillResponse> update = pool.submit(() -> update(phone.id(),
+                        new BillRequest("Mobile", 5, BigDecimal.TEN, "USD", checking.id())));
+                awaitBlockedByThisTransaction(update);
+                jdbcTemplate.queryForObject("SELECT id FROM bills WHERE id = ? FOR SHARE", UUID.class, phone.id());
+                return update;
+            });
+            assertThat(updated.get(10, TimeUnit.SECONDS).name()).isEqualTo("Mobile");
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    /** Waits until another session waits for a lock this transaction holds ({@code request} must not end first). */
+    private void awaitBlockedByThisTransaction(Future<?> request) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (!Boolean.TRUE.equals(jdbcTemplate.queryForObject("SELECT EXISTS (SELECT 1 FROM pg_stat_activity"
+                + " WHERE pg_backend_pid() = ANY (pg_blocking_pids(pid)))", Boolean.class))) {
+            assertThat(request).as("request ended before it blocked").isNotDone();
+            assertThat(System.nanoTime()).as("request never blocked").isLessThan(deadline);
+            try {
+                Thread.sleep(20);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+        }
     }
 
     @Test
