@@ -18,7 +18,7 @@
     </modules>
 
     <properties>
-        <revision>0.0.24</revision>
+        <revision>0.0.25</revision>
 
         <java.version>25</java.version>
         <spring.boot.version>4.2.1</spring.boot.version>
