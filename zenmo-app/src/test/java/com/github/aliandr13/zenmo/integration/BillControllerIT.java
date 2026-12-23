@@ -321,6 +321,10 @@ class BillControllerIT {
      * can't deadlock. This test holds the account lock a transaction save takes, waits until the bill update blocks on
      * it, then share-locks the bill, as {@code validateBill} does: had the update locked the bill first, that would
      * deadlock.
+     *
+     * <p>Timing budget: once the update waits for the account, the test profile's {@code lock_timeout=1s} gives this
+     * transaction 1 s to see it, lock the bill and commit, else the update gets a 409 although the order is right.
+     * That normally takes a few tens of milliseconds.
      */
     @Test
     void billUpdateLocksThePayingAccountBeforeTheBill() throws Exception {
@@ -333,7 +337,7 @@ class BillControllerIT {
                         checking.id());
                 Future<BillResponse> update = pool.submit(() -> update(phone.id(),
                         new BillRequest("Mobile", 5, BigDecimal.TEN, "USD", checking.id())));
-                awaitBlockedByThisTransaction(update);
+                awaitBlockedByThisTransaction(update, "% FROM account %FOR SHARE"); // BillService's account lock
                 jdbcTemplate.queryForObject("SELECT id FROM bills WHERE id = ? FOR SHARE", UUID.class, phone.id());
                 return update;
             });
@@ -343,15 +347,20 @@ class BillControllerIT {
         }
     }
 
-    /** Waits until another session waits for a lock this transaction holds ({@code request} must not end first). */
-    private void awaitBlockedByThisTransaction(Future<?> request) {
+    /**
+     * Waits until a session running a query {@code LIKE queryPattern} waits for a lock this transaction holds
+     * ({@code request} must not end first). Matching the query keeps another session (e.g. of a parallel test) from
+     * ending the wait too early.
+     */
+    private void awaitBlockedByThisTransaction(Future<?> request, String queryPattern) {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (!Boolean.TRUE.equals(jdbcTemplate.queryForObject("SELECT EXISTS (SELECT 1 FROM pg_stat_activity"
-                + " WHERE pg_backend_pid() = ANY (pg_blocking_pids(pid)))", Boolean.class))) {
+                + " WHERE pg_backend_pid() = ANY (pg_blocking_pids(pid)) AND query LIKE ?)", Boolean.class,
+                queryPattern))) {
             assertThat(request).as("request ended before it blocked").isNotDone();
             assertThat(System.nanoTime()).as("request never blocked").isLessThan(deadline);
             try {
-                Thread.sleep(20);
+                Thread.sleep(10);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException(e);
