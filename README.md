@@ -68,7 +68,9 @@ Migrations:
 | V6      | `statement` (drops `account.statement_balance`) |
 | V7      | `loan_payments`, `transactions.loan_payment_id` (loans) |
 | V8      | `bills` (recurring monthly bills), `transactions.bill_id` (bill payments) |
-| V9      | Seed test user (`test@email.com`)             |
+
+The migrations create no users. For a local test user (`test@email.com`), run `dev/test-user.sql` from the parent
+`zenmo` repository after migrating (see the comment at its top).
 
 ### 3. Configuration
 

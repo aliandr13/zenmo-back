@@ -26,8 +26,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Testcontainers(disabledWithoutDocker = true)
 class MigrationsIT {
 
-    /** Seeded by V9. */
-    private static final UUID TEST_USER = UUID.fromString("3e1fdcdf-3031-431a-ba1e-04cd08d5a8fa");
+    /** Owner of every row the tests insert; created in {@link #migrate()} (the migrations seed no users). */
+    private static final UUID TEST_USER = UUID.randomUUID();
 
     @Container
     private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18");
@@ -42,6 +42,7 @@ class MigrationsIT {
         System.setProperty("zenmo.datasource.password", POSTGRES.getPassword());
         MigrateMain.main(new String[0]);
 
+        insertUser();
         checking = insertAccount("Checking", "CHECKING");
         card = insertAccount("Visa", "CREDIT");
     }
@@ -52,7 +53,7 @@ class MigrationsIT {
                 ResultSet rs = st.executeQuery(
                         "SELECT count(*), bool_and(success) FROM flyway_schema_history WHERE version IS NOT NULL")) {
             rs.next();
-            assertThat(rs.getInt(1)).isEqualTo(9);
+            assertThat(rs.getInt(1)).isEqualTo(8);
             assertThat(rs.getBoolean(2)).isTrue();
         }
     }
@@ -312,6 +313,14 @@ class MigrationsIT {
         assertThatThrownBy(action::run)
                 .isInstanceOf(SQLException.class)
                 .satisfies(e -> assertThat(((SQLException) e).getSQLState()).isEqualTo(sqlState));
+    }
+
+    private static void insertUser() throws SQLException {
+        try (Connection c = connect(); PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO app_user (id, email, password_hash) VALUES (?, 'migrations-it@example.com', 'x')")) {
+            ps.setObject(1, TEST_USER);
+            ps.executeUpdate();
+        }
     }
 
     private static UUID insertAccount(String name, String type) throws SQLException {
