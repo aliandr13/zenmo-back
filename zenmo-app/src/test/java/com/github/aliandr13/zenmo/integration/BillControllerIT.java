@@ -335,6 +335,8 @@ class BillControllerIT {
             Future<BillResponse> updated = new TransactionTemplate(transactionManager).execute(tx -> {
                 jdbcTemplate.queryForObject("SELECT id FROM account WHERE id = ? FOR NO KEY UPDATE", UUID.class,
                         checking.id());
+                // Takes the activity snapshot before the update runs, so the wait below must see past it (CI did).
+                jdbcTemplate.queryForObject("SELECT count(*) FROM pg_stat_activity", Long.class);
                 Future<BillResponse> update = pool.submit(() -> update(phone.id(),
                         new BillRequest("Mobile", 5, BigDecimal.TEN, "USD", checking.id())));
                 awaitBlockedByThisTransaction(update, "% FROM account %FOR SHARE"); // BillService's account lock
@@ -354,9 +356,7 @@ class BillControllerIT {
      */
     private void awaitBlockedByThisTransaction(Future<?> request, String queryPattern) {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (!Boolean.TRUE.equals(jdbcTemplate.queryForObject("SELECT EXISTS (SELECT 1 FROM pg_stat_activity"
-                + " WHERE pg_backend_pid() = ANY (pg_blocking_pids(pid)) AND query LIKE ?)", Boolean.class,
-                queryPattern))) {
+        while (!isBlockedByThisTransaction(queryPattern)) {
             assertThat(request).as("request ended before it blocked").isNotDone();
             assertThat(System.nanoTime()).as("request never blocked").isLessThan(deadline);
             try {
@@ -366,6 +366,17 @@ class BillControllerIT {
                 throw new IllegalStateException(e);
             }
         }
+    }
+
+    /**
+     * Within a transaction Postgres keeps the first {@code pg_stat_activity} snapshot until it ends, so the snapshot
+     * is cleared first: else every poll would see the sessions and queries of the first one.
+     */
+    private boolean isBlockedByThisTransaction(String queryPattern) {
+        jdbcTemplate.execute("SELECT pg_stat_clear_snapshot()");
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject("SELECT EXISTS (SELECT 1 FROM pg_stat_activity"
+                + " WHERE pg_backend_pid() = ANY (pg_blocking_pids(pid)) AND query LIKE ?)", Boolean.class,
+                queryPattern));
     }
 
     @Test
