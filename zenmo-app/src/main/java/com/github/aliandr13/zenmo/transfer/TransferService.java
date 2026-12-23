@@ -76,14 +76,20 @@ public class TransferService {
     /**
      * Creates a transfer for the current user. If it is POSTED, the amount is subtracted from the source account and
      * added to the destination account in the same database transaction.
+     *
+     * <p>Both accounts are locked ({@link AccountLocks}, ascending id order) before they are checked, so the checks
+     * still hold when the legs are written.
      */
     @Transactional
     public TransferResponse create(TransferRequest request) {
         CurrentUser user = authFacade.currentUser();
         log.info("Transfer create requested: from={}, to={}, status={}",
                 request.fromAccountId(), request.toAccountId(), request.status());
-        String currency = validate("create", null, request, Set.of(),
-                id -> accountRepository.findByIdAndUserId(id, user.userId()));
+        // Locked until the commit, so a concurrent archive, currency change or delete of an account waits for the
+        // insert. The same-account check in validate needs no lookup, so equal ids lock the account once, harmlessly.
+        Map<UUID, Account> accounts = AccountLocks.lock(accountRepository, user.userId(),
+                request.fromAccountId(), request.toAccountId());
+        String currency = validate("create", null, request, Set.of(), id -> Optional.ofNullable(accounts.get(id)));
         UUID transferId = UuidUtils.uuidV7();
         // Microseconds, as stored (TIMESTAMPTZ), so the response matches a later read.
         Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);

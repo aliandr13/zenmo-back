@@ -112,6 +112,38 @@ class TransferServiceTest {
     }
 
     @Test
+    void createLocksBothAccountsInIdOrderBeforeSavingAndMovingBalances() {
+        givenAccount(checking, "USD", false);
+        givenAccount(card, "USD", false);
+
+        // From the higher id to the lower one: the locks still go in ascending id order.
+        transferService.create(request(card, checking, "200.00", TransactionStatus.POSTED));
+
+        InOrder inOrder = inOrder(transactionRepository, accountRepository);
+        inOrder.verify(accountRepository).findByIdAndUserIdForUpdate(checking, userId);
+        inOrder.verify(accountRepository).findByIdAndUserIdForUpdate(card, userId);
+        inOrder.verify(transactionRepository, times(2)).save(any(Transaction.class));
+        inOrder.verify(accountRepository).adjustBalance(checking, userId, new BigDecimal("200.00"));
+        inOrder.verify(accountRepository).adjustBalance(card, userId, new BigDecimal("-200.00"));
+        verify(accountRepository, never()).findByIdAndUserId(any(), any());
+    }
+
+    @Test
+    void createValidatesTheLockedAccounts() {
+        givenAccount(checking, "USD", false);
+        givenAccount(card, "USD", true);
+        // Archived after an unlocked read would have seen it active.
+        lenient().when(accountRepository.findByIdAndUserId(card, userId)).thenReturn(Optional.of(Account.builder()
+                .id(card).userId(userId).name("Acc").type(AccountType.CHECKING).currency("USD")
+                .currentBalance(BigDecimal.ZERO).createdAt(Instant.now()).build()));
+
+        assertThatThrownBy(() -> transferService.create(request(checking, card, "1.00", TransactionStatus.POSTED)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Cannot transfer to an archived account");
+        verify(transactionRepository, never()).save(any());
+    }
+
+    @Test
     void createRejectsSameAccount() {
         assertThatThrownBy(() -> transferService.create(
                 request(checking, checking, "1.00", TransactionStatus.POSTED)))
@@ -122,7 +154,7 @@ class TransferServiceTest {
 
     @Test
     void createRejectsMissingSourceAccount() {
-        given(accountRepository.findByIdAndUserId(checking, userId)).willReturn(Optional.empty());
+        given(accountRepository.findByIdAndUserIdForUpdate(checking, userId)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> transferService.create(request(checking, card, "1.00", TransactionStatus.POSTED)))
                 .isInstanceOf(NotFoundException.class)
@@ -132,7 +164,7 @@ class TransferServiceTest {
     @Test
     void createRejectsMissingDestinationAccount() {
         givenAccount(checking, "USD", false);
-        given(accountRepository.findByIdAndUserId(card, userId)).willReturn(Optional.empty());
+        given(accountRepository.findByIdAndUserIdForUpdate(card, userId)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> transferService.create(request(checking, card, "1.00", TransactionStatus.POSTED)))
                 .isInstanceOf(NotFoundException.class)
@@ -163,7 +195,7 @@ class TransferServiceTest {
     void createRejectsTransfersFromOrToALoan() {
         UUID loan = new UUID(0, 9);
         givenAccount(checking, "USD", false);
-        given(accountRepository.findByIdAndUserId(loan, userId)).willReturn(Optional.of(Account.builder()
+        given(accountRepository.findByIdAndUserIdForUpdate(loan, userId)).willReturn(Optional.of(Account.builder()
                 .id(loan).userId(userId).name("Car").type(AccountType.LOAN).currency("USD")
                 .currentBalance(new BigDecimal("-100.00")).createdAt(Instant.now()).build()));
 
@@ -477,7 +509,7 @@ class TransferServiceTest {
         }
     }
 
-    /** Create reads the account without a lock, update and delete lock it. */
+    /** Create, update and delete all read the account locked. */
     private void givenAccount(UUID accountId, String currency, boolean archived) {
         Account account = Account.builder()
                 .id(accountId)
@@ -489,7 +521,6 @@ class TransferServiceTest {
                 .archived(archived)
                 .createdAt(Instant.now())
                 .build();
-        lenient().when(accountRepository.findByIdAndUserId(accountId, userId)).thenReturn(Optional.of(account));
         lenient().when(accountRepository.findByIdAndUserIdForUpdate(accountId, userId))
                 .thenReturn(Optional.of(account));
     }

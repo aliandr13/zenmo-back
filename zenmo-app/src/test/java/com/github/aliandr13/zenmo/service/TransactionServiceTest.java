@@ -248,8 +248,30 @@ class TransactionServiceTest {
         transactionService.create(request(accountId, amount.toPlainString(), "USD", TransactionStatus.POSTED));
 
         InOrder inOrder = inOrder(transactionRepository, accountRepository);
+        inOrder.verify(accountRepository).findByIdAndUserIdForUpdate(accountId, userId);
         inOrder.verify(transactionRepository).save(any(Transaction.class));
         inOrder.verify(accountRepository).adjustBalance(accountId, userId, amount);
+        verify(accountRepository, never()).findByIdAndUserId(any(), any());
+    }
+
+    @Test
+    void createValidatesTheLockedAccount() {
+        UUID userId = UUID.randomUUID();
+        UUID accountId = UUID.randomUUID();
+        givenUser(userId);
+        // The currency changed after an unlocked read would have seen USD.
+        lenient().when(accountRepository.findByIdAndUserId(accountId, userId)).thenReturn(Optional.of(
+                Account.builder().id(accountId).userId(userId).name("Acc").type(AccountType.CHECKING)
+                        .currency("USD").currentBalance(BigDecimal.ZERO).createdAt(Instant.now()).build()));
+        given(accountRepository.findByIdAndUserIdForUpdate(accountId, userId)).willReturn(Optional.of(
+                Account.builder().id(accountId).userId(userId).name("Acc").type(AccountType.CHECKING)
+                        .currency("EUR").currentBalance(BigDecimal.ZERO).createdAt(Instant.now()).build()));
+
+        assertThatThrownBy(() -> transactionService.create(
+                request(accountId, "-5.00", "USD", TransactionStatus.POSTED)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("does not match account currency EUR");
+        verify(transactionRepository, never()).save(any());
     }
 
     @ParameterizedTest
@@ -336,7 +358,7 @@ class TransactionServiceTest {
         UUID userId = UUID.randomUUID();
         UUID accountId = UUID.randomUUID();
         givenUser(userId);
-        given(accountRepository.findByIdAndUserId(accountId, userId)).willReturn(Optional.empty());
+        given(accountRepository.findByIdAndUserIdForUpdate(accountId, userId)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> transactionService.create(
                 request(accountId, "10000", "USD", TransactionStatus.POSTED)))
@@ -1054,7 +1076,7 @@ class TransactionServiceTest {
         }
     }
 
-    /** Create reads the account without a lock, update and delete lock it. */
+    /** Create, update and delete all read the account locked. */
     private void givenAccount(UUID accountId, UUID userId, AccountType type, String currency) {
         Account account = Account.builder()
                 .id(accountId)
@@ -1065,7 +1087,6 @@ class TransactionServiceTest {
                 .currentBalance(BigDecimal.ZERO)
                 .createdAt(Instant.now())
                 .build();
-        lenient().when(accountRepository.findByIdAndUserId(accountId, userId)).thenReturn(Optional.of(account));
         lenient().when(accountRepository.findByIdAndUserIdForUpdate(accountId, userId))
                 .thenReturn(Optional.of(account));
     }

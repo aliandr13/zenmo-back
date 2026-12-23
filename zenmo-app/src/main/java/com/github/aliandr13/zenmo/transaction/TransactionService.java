@@ -101,12 +101,17 @@ public class TransactionService {
      *
      * <p>A {@link TransactionStatus#POSTED} transaction adds its signed amount to the account's current
      * balance (negative = money out, positive = money in). A pending transaction leaves the balance as is.
+     *
+     * <p>The account is locked ({@link AccountLocks}) before it is checked, so the checks still hold when the row is
+     * written.
      */
     @Transactional
     public TransactionResponse create(TransactionRequest request) {
         CurrentUser user = authFacade.currentUser();
         log.info("Transaction create requested: account={}, status={}", request.accountId(), request.status());
-        validate("create", null, request, user, id -> accountRepository.findByIdAndUserId(id, user.userId()));
+        // Locked until the commit, so a concurrent currency change or delete of the account waits for the insert.
+        Map<UUID, Account> accounts = AccountLocks.lock(accountRepository, user.userId(), request.accountId());
+        validate("create", null, request, user, id -> Optional.ofNullable(accounts.get(id)));
         // Microseconds, as stored (TIMESTAMPTZ), so the response matches a later read.
         Transaction txn = toTransaction(UuidUtils.uuidV7(), user.userId(), request,
                 Instant.now().truncatedTo(ChronoUnit.MICROS));
