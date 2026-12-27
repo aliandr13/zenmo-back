@@ -1,6 +1,5 @@
-package com.github.aliandr13.zenmo.controller;
+package com.github.aliandr13.zenmo.transfer;
 
-import com.github.aliandr13.zenmo.transfer.TransferService;
 import com.github.aliandr13.zenmo.transfer.dto.TransferRequest;
 import com.github.aliandr13.zenmo.transfer.dto.TransferResponse;
 import jakarta.validation.Valid;

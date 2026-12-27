@@ -1,7 +1,5 @@
-package com.github.aliandr13.zenmo.repository;
+package com.github.aliandr13.zenmo.account;
 
-import com.github.aliandr13.zenmo.account.Account;
-import com.github.aliandr13.zenmo.account.AccountColumn;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;

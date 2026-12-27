@@ -400,16 +400,14 @@ zenmo-back/
 
 zenmo-app/src/main/java/com/github/aliandr13/zenmo/
 ├── ZenmoApplication.java
-├── account/          # Account entity, AccountType, DTOs
-├── auth/             # AuthService, refresh tokens (+ JDBC repository), DTOs
-├── category/         # Category entity, DTOs
-├── transaction/      # Transaction entity, TransactionStatus, TransactionService, TransactionRepository (+ JDBC), DTOs
-├── transfer/         # TransferService (a transfer = two transaction rows sharing transfer_id), DTOs
-├── statement/        # Credit card statements: Statement, StatementService, CreditCycle (+ JDBC repository), DTOs
-├── loan/             # Loan payments: LoanPayment, LoanPaymentService (+ JDBC repository), DTOs
-├── controller/       # REST controllers: Auth, Account, Category, Transaction, Transfer, Statement, LoanPayment
-├── repository/       # Account and Category repositories (interface + *JdbcRepository)
-├── service/          # AccountService, CategoryService (business rules, user ownership)
+├── account/          # Account, AccountType, controller, service, repository (+ JDBC), DTOs
+├── auth/             # AuthController, AuthService, refresh tokens (+ JDBC repository), DTOs
+├── category/         # Category, controller, service, repository (+ JDBC), DTOs
+├── transaction/      # Transaction, TransactionStatus, controller, service, repository (+ JDBC), DTOs
+├── transfer/         # Controller, service (a transfer = two transaction rows sharing transfer_id), DTOs
+├── statement/        # Credit card statements: Statement, CreditCycle, controller, service, repository (+ JDBC), DTOs
+├── loan/             # Loan payments: LoanPayment, controller, service, repository (+ JDBC), DTOs
+├── bill/             # Recurring bills: Bill, BillCycle, controller, service, repository (+ JDBC), DTOs
 ├── security/         # JWT, SecurityConfig, JwtAuthenticationFilter, AuthFacade, @CurrentUser
 ├── user/             # AppUser + JDBC repository
 ├── common/           # ApiError, ApiExceptionHandler, NotFoundException, ConflictException

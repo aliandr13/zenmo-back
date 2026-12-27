@@ -1,6 +1,5 @@
-package com.github.aliandr13.zenmo.controller;
+package com.github.aliandr13.zenmo.bill;
 
-import com.github.aliandr13.zenmo.bill.BillService;
 import com.github.aliandr13.zenmo.bill.dto.BillRequest;
 import com.github.aliandr13.zenmo.bill.dto.BillResponse;
 import jakarta.validation.Valid;

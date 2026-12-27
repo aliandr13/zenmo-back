@@ -1,6 +1,6 @@
 package com.github.aliandr13.zenmo.service;
 
-import com.github.aliandr13.zenmo.repository.AccountRepository;
+import com.github.aliandr13.zenmo.account.AccountRepository;
 import com.github.aliandr13.zenmo.transaction.BalanceChanges;
 import com.github.aliandr13.zenmo.transaction.Transaction;
 import com.github.aliandr13.zenmo.transaction.TransactionStatus;

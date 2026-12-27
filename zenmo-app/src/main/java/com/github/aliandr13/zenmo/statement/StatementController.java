@@ -1,6 +1,5 @@
-package com.github.aliandr13.zenmo.controller;
+package com.github.aliandr13.zenmo.statement;
 
-import com.github.aliandr13.zenmo.statement.StatementService;
 import com.github.aliandr13.zenmo.statement.dto.StatementRequest;
 import com.github.aliandr13.zenmo.statement.dto.StatementResponse;
 import com.github.aliandr13.zenmo.statement.dto.StatementSuggestion;

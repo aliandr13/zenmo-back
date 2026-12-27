@@ -1,13 +1,13 @@
 package com.github.aliandr13.zenmo.transaction;
 
 import com.github.aliandr13.zenmo.account.Account;
+import com.github.aliandr13.zenmo.account.AccountRepository;
 import com.github.aliandr13.zenmo.account.AccountType;
 import com.github.aliandr13.zenmo.bill.Bill;
 import com.github.aliandr13.zenmo.bill.BillRepository;
+import com.github.aliandr13.zenmo.category.CategoryRepository;
 import com.github.aliandr13.zenmo.common.ConflictException;
 import com.github.aliandr13.zenmo.common.NotFoundException;
-import com.github.aliandr13.zenmo.repository.AccountRepository;
-import com.github.aliandr13.zenmo.repository.CategoryRepository;
 import com.github.aliandr13.zenmo.security.AuthFacade;
 import com.github.aliandr13.zenmo.security.CurrentUser;
 import com.github.aliandr13.zenmo.transaction.dto.TransactionRequest;
@@ -185,7 +185,9 @@ public class TransactionService {
         log.info("Transaction deleted: id={}, account={}, status={}", id, txn.getAccountId(), txn.getStatus());
     }
 
-    /** A transaction locked together with its accounts (old and new, those found), by id. */
+    /**
+     * A transaction locked together with its accounts (old and new, those found), by id.
+     */
     private record Locked(Transaction txn, Map<UUID, Account> accounts) {
     }
 
@@ -195,7 +197,8 @@ public class TransactionService {
      * other order could deadlock. Empty when the transaction is missing.
      *
      * @throws ConflictException if the transaction moved, between the unlocked read and the locks, to an account that
-     *     is not locked (moving it to {@code newAccountId}, e.g. the same edit by someone else, is fine)
+     *                           is not locked (moving it to {@code newAccountId}, e.g. the same edit by someone else,
+     *                           is fine)
      */
     private Optional<Locked> lock(String operation, CurrentUser user, UUID id, UUID newAccountId) {
         Optional<Transaction> read = transactionRepository.findByIdAndUserId(id, user.userId());
@@ -221,7 +224,7 @@ public class TransactionService {
      * operation ({@code create}/{@code update}).
      */
     private void validate(String operation, UUID txnId, TransactionRequest request, CurrentUser user,
-            Function<UUID, Optional<Account>> accounts) {
+                          Function<UUID, Optional<Account>> accounts) {
         Account account = accounts.apply(request.accountId())
                 .orElseThrow(() -> rejected(operation, txnId, new NotFoundException("Account not found")));
         if (account.getType() == AccountType.LOAN) {

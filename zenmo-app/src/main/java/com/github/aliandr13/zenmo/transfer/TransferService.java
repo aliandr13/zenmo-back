@@ -1,10 +1,10 @@
 package com.github.aliandr13.zenmo.transfer;
 
 import com.github.aliandr13.zenmo.account.Account;
+import com.github.aliandr13.zenmo.account.AccountRepository;
 import com.github.aliandr13.zenmo.account.AccountType;
 import com.github.aliandr13.zenmo.common.ConflictException;
 import com.github.aliandr13.zenmo.common.NotFoundException;
-import com.github.aliandr13.zenmo.repository.AccountRepository;
 import com.github.aliandr13.zenmo.security.AuthFacade;
 import com.github.aliandr13.zenmo.security.CurrentUser;
 import com.github.aliandr13.zenmo.transaction.AccountLocks;
@@ -167,7 +167,9 @@ public class TransferService {
         log.info("Transfer deleted: id={}, legs={}, status={}", id, legs.size(), legs.getFirst().getStatus());
     }
 
-    /** The legs of a transfer locked together with their accounts (old and new, those found), by id. */
+    /**
+     * The legs of a transfer locked together with their accounts (old and new, those found), by id.
+     */
     private record Locked(List<Transaction> legs, Map<UUID, Account> accounts) {
     }
 
@@ -178,7 +180,8 @@ public class TransferService {
      * meanwhile) needs no lock.
      *
      * @throws ConflictException if a leg moved, between the unlocked read and the locks, to an account that is not
-     *     locked (one already locked, e.g. the request's new account after the same edit by someone else, is fine)
+     *                           locked (one already locked, e.g. the request's new account after the same edit
+     *                           by someone else, is fine)
      */
     private Locked lock(String operation, CurrentUser user, UUID id, UUID... newAccountIds) {
         List<Transaction> read = transactionRepository.findByTransferIdAndUserId(id, user.userId());
@@ -208,7 +211,7 @@ public class TransferService {
      * account of the user by id (an update passes the locked ones).
      */
     private String validate(String operation, UUID transferId, TransferRequest request,
-            Set<UUID> currentAccountIds, Function<UUID, Optional<Account>> accounts) {
+                            Set<UUID> currentAccountIds, Function<UUID, Optional<Account>> accounts) {
         if (request.fromAccountId().equals(request.toAccountId())) {
             throw rejected(operation, transferId,
                     new IllegalArgumentException("Cannot transfer to the same account"));
@@ -266,7 +269,7 @@ public class TransferService {
      * Builds one leg. A PENDING transfer never keeps a post date.
      */
     private static Transaction leg(UUID id, UUID transferId, UUID userId, UUID accountId, BigDecimal amount,
-            String currency, TransferRequest request, Instant createdAt) {
+                                   String currency, TransferRequest request, Instant createdAt) {
         return Transaction.builder()
                 .id(id)
                 .userId(userId)
