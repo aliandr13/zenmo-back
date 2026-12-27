@@ -1,7 +1,5 @@
-package com.github.aliandr13.zenmo.repository;
+package com.github.aliandr13.zenmo.category;
 
-import com.github.aliandr13.zenmo.category.Category;
-import com.github.aliandr13.zenmo.category.CategoryJdbcRepository;
 import com.github.aliandr13.zenmo.support.PostgresTestcontainer;
 import java.sql.Timestamp;
 import java.time.Instant;

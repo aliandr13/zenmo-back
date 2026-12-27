@@ -1,9 +1,6 @@
-package com.github.aliandr13.zenmo.service;
+package com.github.aliandr13.zenmo.transaction;
 
 import com.github.aliandr13.zenmo.account.AccountRepository;
-import com.github.aliandr13.zenmo.transaction.BalanceChanges;
-import com.github.aliandr13.zenmo.transaction.Transaction;
-import com.github.aliandr13.zenmo.transaction.TransactionStatus;
 import java.math.BigDecimal;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
