@@ -1,6 +1,6 @@
 package com.github.aliandr13.zenmo.transaction;
 
-import com.github.aliandr13.zenmo.repository.AccountRepository;
+import com.github.aliandr13.zenmo.account.AccountRepository;
 import java.math.BigDecimal;
 import java.util.Map;
 import java.util.SortedMap;

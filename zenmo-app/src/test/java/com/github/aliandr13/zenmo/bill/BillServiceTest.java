@@ -6,7 +6,7 @@ import com.github.aliandr13.zenmo.bill.dto.BillRequest;
 import com.github.aliandr13.zenmo.bill.dto.BillResponse;
 import com.github.aliandr13.zenmo.common.ConflictException;
 import com.github.aliandr13.zenmo.common.NotFoundException;
-import com.github.aliandr13.zenmo.repository.AccountRepository;
+import com.github.aliandr13.zenmo.account.AccountRepository;
 import com.github.aliandr13.zenmo.security.AuthFacade;
 import com.github.aliandr13.zenmo.security.CurrentUser;
 import java.math.BigDecimal;

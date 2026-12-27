@@ -1,11 +1,9 @@
-package com.github.aliandr13.zenmo.service;
+package com.github.aliandr13.zenmo.category;
 
-import com.github.aliandr13.zenmo.category.Category;
 import com.github.aliandr13.zenmo.category.dto.CategoryRequest;
 import com.github.aliandr13.zenmo.category.dto.CategoryResponse;
 import com.github.aliandr13.zenmo.common.ConflictException;
 import com.github.aliandr13.zenmo.common.NotFoundException;
-import com.github.aliandr13.zenmo.repository.CategoryRepository;
 import com.github.aliandr13.zenmo.security.AuthFacade;
 import com.github.aliandr13.zenmo.security.CurrentUser;
 import java.time.Instant;

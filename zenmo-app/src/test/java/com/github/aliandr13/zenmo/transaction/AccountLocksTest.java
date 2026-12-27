@@ -1,8 +1,7 @@
-package com.github.aliandr13.zenmo.service;
+package com.github.aliandr13.zenmo.transaction;
 
 import com.github.aliandr13.zenmo.account.Account;
-import com.github.aliandr13.zenmo.repository.AccountRepository;
-import com.github.aliandr13.zenmo.transaction.AccountLocks;
+import com.github.aliandr13.zenmo.account.AccountRepository;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;

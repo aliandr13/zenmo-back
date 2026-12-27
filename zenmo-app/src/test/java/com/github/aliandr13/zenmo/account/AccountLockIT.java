@@ -1,4 +1,4 @@
-package com.github.aliandr13.zenmo.repository;
+package com.github.aliandr13.zenmo.account;
 
 import com.github.aliandr13.zenmo.support.PostgresTestcontainer;
 import java.math.BigDecimal;

@@ -1,14 +1,12 @@
-package com.github.aliandr13.zenmo.security;
+package com.github.aliandr13.zenmo.auth;
 
-import com.github.aliandr13.zenmo.auth.AuthService;
-import com.github.aliandr13.zenmo.auth.InvalidRefreshTokenException;
-import com.github.aliandr13.zenmo.auth.RefreshCookieProperties;
-import com.github.aliandr13.zenmo.auth.RefreshTokenCookies;
 import com.github.aliandr13.zenmo.auth.dto.LoginRequest;
 import com.github.aliandr13.zenmo.auth.dto.RefreshRequest;
 import com.github.aliandr13.zenmo.auth.dto.RegisterRequest;
 import com.github.aliandr13.zenmo.auth.dto.TokensResponse;
-import com.github.aliandr13.zenmo.controller.AuthController;
+import com.github.aliandr13.zenmo.security.AuthFacade;
+import com.github.aliandr13.zenmo.security.CurrentUser;
+import com.github.aliandr13.zenmo.security.JwtProperties;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

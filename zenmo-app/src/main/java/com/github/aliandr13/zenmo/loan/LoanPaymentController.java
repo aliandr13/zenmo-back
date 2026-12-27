@@ -1,6 +1,5 @@
-package com.github.aliandr13.zenmo.controller;
+package com.github.aliandr13.zenmo.loan;
 
-import com.github.aliandr13.zenmo.loan.LoanPaymentService;
 import com.github.aliandr13.zenmo.loan.dto.LoanPaymentRequest;
 import com.github.aliandr13.zenmo.loan.dto.LoanPaymentResponse;
 import jakarta.validation.Valid;

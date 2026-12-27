@@ -1,7 +1,7 @@
 package com.github.aliandr13.zenmo.transaction;
 
 import com.github.aliandr13.zenmo.account.Account;
-import com.github.aliandr13.zenmo.repository.AccountRepository;
+import com.github.aliandr13.zenmo.account.AccountRepository;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;

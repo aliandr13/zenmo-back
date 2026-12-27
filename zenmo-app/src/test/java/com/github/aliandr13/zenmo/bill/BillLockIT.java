@@ -1,6 +1,5 @@
-package com.github.aliandr13.zenmo.repository;
+package com.github.aliandr13.zenmo.bill;
 
-import com.github.aliandr13.zenmo.bill.BillRepository;
 import com.github.aliandr13.zenmo.support.PostgresTestcontainer;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;

@@ -1,4 +1,4 @@
-package com.github.aliandr13.zenmo.service;
+package com.github.aliandr13.zenmo.transaction;
 
 import com.github.aliandr13.zenmo.account.Account;
 import com.github.aliandr13.zenmo.account.AccountType;
@@ -6,14 +6,10 @@ import com.github.aliandr13.zenmo.bill.Bill;
 import com.github.aliandr13.zenmo.bill.BillRepository;
 import com.github.aliandr13.zenmo.common.ConflictException;
 import com.github.aliandr13.zenmo.common.NotFoundException;
-import com.github.aliandr13.zenmo.repository.AccountRepository;
-import com.github.aliandr13.zenmo.repository.CategoryRepository;
+import com.github.aliandr13.zenmo.account.AccountRepository;
+import com.github.aliandr13.zenmo.category.CategoryRepository;
 import com.github.aliandr13.zenmo.security.AuthFacade;
 import com.github.aliandr13.zenmo.security.CurrentUser;
-import com.github.aliandr13.zenmo.transaction.Transaction;
-import com.github.aliandr13.zenmo.transaction.TransactionRepository;
-import com.github.aliandr13.zenmo.transaction.TransactionService;
-import com.github.aliandr13.zenmo.transaction.TransactionStatus;
 import com.github.aliandr13.zenmo.transaction.dto.TransactionRequest;
 import com.github.aliandr13.zenmo.transaction.dto.TransactionResponse;
 import java.math.BigDecimal;

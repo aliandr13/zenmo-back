@@ -1,6 +1,5 @@
-package com.github.aliandr13.zenmo.controller;
+package com.github.aliandr13.zenmo.transaction;
 
-import com.github.aliandr13.zenmo.transaction.TransactionService;
 import com.github.aliandr13.zenmo.transaction.dto.TransactionRequest;
 import com.github.aliandr13.zenmo.transaction.dto.TransactionResponse;
 import jakarta.validation.Valid;

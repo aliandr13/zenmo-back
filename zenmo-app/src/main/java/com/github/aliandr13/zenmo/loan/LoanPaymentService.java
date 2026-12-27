@@ -1,13 +1,13 @@
 package com.github.aliandr13.zenmo.loan;
 
 import com.github.aliandr13.zenmo.account.Account;
+import com.github.aliandr13.zenmo.account.AccountRepository;
 import com.github.aliandr13.zenmo.account.AccountType;
+import com.github.aliandr13.zenmo.category.CategoryRepository;
 import com.github.aliandr13.zenmo.common.ConflictException;
 import com.github.aliandr13.zenmo.common.NotFoundException;
 import com.github.aliandr13.zenmo.loan.dto.LoanPaymentRequest;
 import com.github.aliandr13.zenmo.loan.dto.LoanPaymentResponse;
-import com.github.aliandr13.zenmo.repository.AccountRepository;
-import com.github.aliandr13.zenmo.repository.CategoryRepository;
 import com.github.aliandr13.zenmo.security.AuthFacade;
 import com.github.aliandr13.zenmo.security.CurrentUser;
 import com.github.aliandr13.zenmo.transaction.AccountLocks;
@@ -197,7 +197,9 @@ public class LoanPaymentService {
         return rows.reversed();
     }
 
-    /** A payment locked with its transactions and accounts; {@code from} is the paying account, if any. */
+    /**
+     * A payment locked with its transactions and accounts; {@code from} is the paying account, if any.
+     */
     private record Locked(LoanPayment payment, List<Transaction> parts, UUID from, Map<UUID, Account> accounts) {
     }
 
@@ -310,7 +312,9 @@ public class LoanPaymentService {
         }
     }
 
-    /** The account of the outgoing transfer leg, or {@code null} (no transfer, or its account was deleted). */
+    /**
+     * The account of the outgoing transfer leg, or {@code null} (no transfer, or its account was deleted).
+     */
     private static UUID fromAccount(List<Transaction> parts) {
         return parts.stream()
                 .filter(t -> t.getTransferId() != null && t.getAmount().signum() < 0)
@@ -319,7 +323,9 @@ public class LoanPaymentService {
                 .orElse(null);
     }
 
-    /** A PENDING payment never keeps a post date. */
+    /**
+     * A PENDING payment never keeps a post date.
+     */
     private static LoanPayment toPayment(UUID id, UUID userId, UUID accountId, LoanPaymentRequest request,
                                          Instant createdAt) {
         return LoanPayment.builder()

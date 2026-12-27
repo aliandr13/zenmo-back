@@ -1,8 +1,5 @@
-package com.github.aliandr13.zenmo.controller;
+package com.github.aliandr13.zenmo.auth;
 
-import com.github.aliandr13.zenmo.auth.AuthService;
-import com.github.aliandr13.zenmo.auth.InvalidRefreshTokenException;
-import com.github.aliandr13.zenmo.auth.RefreshTokenCookies;
 import com.github.aliandr13.zenmo.auth.dto.LoginRequest;
 import com.github.aliandr13.zenmo.auth.dto.RefreshRequest;
 import com.github.aliandr13.zenmo.auth.dto.RegisterRequest;

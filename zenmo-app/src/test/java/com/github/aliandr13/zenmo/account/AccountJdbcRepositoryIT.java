@@ -1,8 +1,5 @@
-package com.github.aliandr13.zenmo.repository;
+package com.github.aliandr13.zenmo.account;
 
-import com.github.aliandr13.zenmo.account.Account;
-import com.github.aliandr13.zenmo.account.AccountColumn;
-import com.github.aliandr13.zenmo.account.AccountType;
 import com.github.aliandr13.zenmo.support.PostgresTestcontainer;
 import java.math.BigDecimal;
 import java.sql.Timestamp;

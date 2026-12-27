@@ -1,8 +1,5 @@
-package com.github.aliandr13.zenmo.service;
+package com.github.aliandr13.zenmo.account;
 
-import com.github.aliandr13.zenmo.account.Account;
-import com.github.aliandr13.zenmo.account.AccountColumn;
-import com.github.aliandr13.zenmo.account.AccountType;
 import com.github.aliandr13.zenmo.account.dto.AccountPatchRequest;
 import com.github.aliandr13.zenmo.account.dto.AccountRequest;
 import com.github.aliandr13.zenmo.account.dto.AccountResponse;
@@ -11,7 +8,6 @@ import com.github.aliandr13.zenmo.common.ConflictException;
 import com.github.aliandr13.zenmo.common.NotFoundException;
 import com.github.aliandr13.zenmo.loan.LoanPaymentRepository;
 import com.github.aliandr13.zenmo.loan.LoanTotals;
-import com.github.aliandr13.zenmo.repository.AccountRepository;
 import com.github.aliandr13.zenmo.security.AuthFacade;
 import com.github.aliandr13.zenmo.security.CurrentUser;
 import com.github.aliandr13.zenmo.statement.PaidStatement;

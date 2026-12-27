@@ -1,6 +1,5 @@
-package com.github.aliandr13.zenmo.repository;
+package com.github.aliandr13.zenmo.category;
 
-import com.github.aliandr13.zenmo.category.Category;
 import java.sql.Timestamp;
 import java.util.List;
 import java.util.Optional;
