@@ -189,7 +189,7 @@ class BillControllerIT {
         BillResponse phone = create(new BillRequest("Phone", 5, BigDecimal.TEN, "USD", checking.id()));
 
         assertStatus(HttpStatus.CONFLICT, () -> patchCurrency(checking.id(), "EUR"));
-        patchCurrency(checking.id(), "usd"); // same currency, other case: allowed
+        assertThat(patchCurrency(checking.id(), "usd").currency()).isEqualTo("USD"); // other case: no change
 
         update(phone.id(), new BillRequest("Phone", 5, BigDecimal.TEN, "USD", null));
         assertThat(patchCurrency(checking.id(), "EUR").currency()).isEqualTo("EUR");

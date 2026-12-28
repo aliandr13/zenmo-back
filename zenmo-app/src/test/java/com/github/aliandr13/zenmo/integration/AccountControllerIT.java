@@ -14,6 +14,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -136,6 +137,31 @@ class AccountControllerIT {
                 });
 
         assertThat(list).isEmpty();
+    }
+
+    @Test
+    void currencyIsTrimmedAndStoredInCapitals() {
+        String token = loginAndGetToken();
+        RestClient client = IntegrationTestRestClient.create();
+        // Raw JSON: the request records would already convert the currency here, in the test.
+        AccountResponse created = client.post()
+                .uri(base() + "/api/accounts")
+                .contentType(MediaType.APPLICATION_JSON)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .body(Map.of("name", "Wallet", "type", "CASH", "currency", " usd "))
+                .retrieve()
+                .body(AccountResponse.class);
+        assertThat(created.currency()).isEqualTo("USD");
+        assertThat(get(token, created.id()).currency()).isEqualTo("USD");
+
+        client.patch()
+                .uri(base() + "/api/accounts/" + created.id())
+                .contentType(MediaType.APPLICATION_JSON)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .body(Map.of("currency", " eur "))
+                .retrieve()
+                .toBodilessEntity();
+        assertThat(get(token, created.id()).currency()).isEqualTo("EUR");
     }
 
     private AccountResponse create(String token, AccountRequest request) {

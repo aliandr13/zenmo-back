@@ -285,7 +285,7 @@ class AccountServiceTest {
     @Test
     void updateOfCurrencyIsConflictWhileBillsUseTheOldOne() {
         UUID accountId = UUID.randomUUID();
-        UUID userId = givenExisting(checking(accountId, UUID.randomUUID()).toBuilder().currency("usd").build());
+        UUID userId = givenExisting(checking(accountId, UUID.randomUUID()));
         given(billRepository.existsByAccountIdWithOtherCurrency(userId, accountId, "EUR")).willReturn(true);
 
         assertThatThrownBy(() -> accountService.update(accountId,
@@ -296,14 +296,27 @@ class AccountServiceTest {
     }
 
     @Test
-    void updateOfCurrencyCaseOnlyDoesNotCheckBills() {
+    void updateOfCurrencyCaseOnlyWritesNothing() {
+        UUID accountId = UUID.randomUUID();
+        givenExisting(checking(accountId, UUID.randomUUID()));
+
+        AccountResponse response = accountService.update(accountId,
+                new AccountPatchRequest(null, null, " usd ", null, null, null, null));
+
+        assertThat(response.currency()).isEqualTo("USD");
+        verify(accountRepository, never()).updateColumns(any(), any(), any());
+        verifyNoInteractions(billRepository);
+    }
+
+    @Test
+    void updateStoresCurrencyTrimmedInCapitals() {
         UUID accountId = UUID.randomUUID();
         UUID userId = givenExisting(checking(accountId, UUID.randomUUID()));
         given(accountRepository.updateColumns(eq(accountId), eq(userId), any())).willReturn(1);
 
-        accountService.update(accountId, new AccountPatchRequest(null, null, "usd", null, null, null, null));
+        accountService.update(accountId, new AccountPatchRequest(null, null, " eur ", null, null, null, null));
 
-        verifyNoInteractions(billRepository);
+        assertThat(capturedChanges(accountId, userId)).containsOnly(Map.entry(AccountColumn.CURRENCY, "EUR"));
     }
 
     @Test

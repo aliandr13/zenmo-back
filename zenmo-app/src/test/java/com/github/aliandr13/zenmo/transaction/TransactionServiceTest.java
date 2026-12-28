@@ -299,14 +299,17 @@ class TransactionServiceTest {
     }
 
     @Test
-    void createAcceptsCurrencyInDifferentCase() {
+    void createStoresCurrencyTrimmedInCapitals() {
         UUID userId = UUID.randomUUID();
         UUID accountId = UUID.randomUUID();
         givenUser(userId);
         givenAccount(accountId, userId, AccountType.CHECKING, "USD");
 
-        transactionService.create(request(accountId, "-5.00", "usd", TransactionStatus.POSTED));
+        transactionService.create(request(accountId, "-5.00", " usd ", TransactionStatus.POSTED));
 
+        ArgumentCaptor<Transaction> saved = ArgumentCaptor.forClass(Transaction.class);
+        verify(transactionRepository).save(saved.capture());
+        assertThat(saved.getValue().getCurrency()).isEqualTo("USD");
         verify(accountRepository).adjustBalance(accountId, userId, new BigDecimal("-5.00"));
     }
 

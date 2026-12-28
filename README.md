@@ -192,7 +192,7 @@ Request body (`POST`; for `PATCH` see below):
 |--------------------|---------|----------|------------------------------------------------|
 | `name`             | string  | Yes      | Max 200 chars; trimmed, must not be empty after trimming; unique per user + type, ignoring case (else `409`) |
 | `type`             | enum    | Yes      | `CHECKING`, `CASH`, `SAVINGS`, `CREDIT`, `LOAN` |
-| `currency`         | string  | Yes      | 3 letters `A`–`Z`, any case (e.g. `USD`); else `400` |
+| `currency`         | string  | Yes      | 3 letters `A`–`Z` (e.g. `USD`), else `400`; trimmed and stored upper-case |
 | `creditLimit`      | decimal | No       | `CREDIT` only                                  |
 | `currentBalance`   | decimal | No       | Defaults to `0`. For `CREDIT` and `LOAN`, negative = owed. Ignored for `LOAN` on create (it starts at −`loanAmount`) |
 | `paymentDueDay`    | integer | `CREDIT` | 1–31; required for `CREDIT`, optional for `LOAN`, must be empty otherwise |
@@ -292,8 +292,8 @@ the paying account was deleted since, in which case the payment can only be dele
 
 Request body: `name` (required, max 200, trimmed, unique per user ignoring case, else `409`), `dueDay` (required,
 1–31; a day past the end of a month falls on its last day), `expectedAmount` (required, > 0, at most 2 decimals),
-`currency` (required, 3-letter code, stored upper-case) and `accountId` (optional paying account: one of the user's own,
-not a loan, not archived unless the bill already uses it, in the bill's currency, else `400`; `PUT` without it clears
+`currency` (required, 3-letter code, trimmed and stored upper-case) and `accountId` (optional paying account: one of
+the user's own, not a loan, not archived unless the bill already uses it, in the bill's currency, else `400`; `PUT` without it clears
 it). Deleting the paying account keeps the bill without one; changing its currency is a `409` while bills in the old
 currency use it. Changing a bill's own currency is a `409` while expenses in the old currency are linked to it.
 Deleting a bill keeps its linked expenses, unlinked.
@@ -348,7 +348,7 @@ Request body:
 | `transactionDate` | date    | Yes      | `YYYY-MM-DD`            |
 | `postDate`        | date    | `POSTED` | `YYYY-MM-DD`; required for `POSTED` and not before `transactionDate` (else `400`); ignored and stored as `null` for `PENDING` |
 | `amount`          | decimal | Yes      | Signed: negative = money out (purchase), positive = money in (income, refund) |
-| `currency`        | string  | Yes      | 3-letter code; must match the account's currency (else `400`) |
+| `currency`        | string  | Yes      | 3-letter code, trimmed and stored upper-case; must match the account's currency (else `400`) |
 | `description`     | string  | No       | Max 500 chars; blank is stored as `null` |
 | `merchant`        | string  | No       | Max 200 chars           |
 | `status`          | enum    | Yes      | `PENDING`, `POSTED`     |

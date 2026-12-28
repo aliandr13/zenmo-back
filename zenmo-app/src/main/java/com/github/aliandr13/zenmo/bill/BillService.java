@@ -16,7 +16,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -165,7 +164,7 @@ public class BillService {
                 .name(StringUtils.trimToEmpty(request.name()))
                 .dueDay(request.dueDay())
                 .expectedAmount(request.expectedAmount().setScale(2)) // as stored (NUMERIC(19, 2))
-                .currency(request.currency().toUpperCase(Locale.ROOT))
+                .currency(request.currency())
                 .accountId(request.accountId())
                 .createdAt(createdAt)
                 .build();

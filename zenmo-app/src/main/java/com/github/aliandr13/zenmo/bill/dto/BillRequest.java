@@ -1,6 +1,7 @@
 package com.github.aliandr13.zenmo.bill.dto;
 
 import com.github.aliandr13.zenmo.account.dto.AccountRequest;
+import com.github.aliandr13.zenmo.utils.StringUtils;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -31,4 +32,11 @@ public record BillRequest(
         String currency,
         UUID accountId
 ) {
+
+    /**
+     * Trims the currency and converts it to upper case (before validation), so it is always stored in capitals.
+     */
+    public BillRequest {
+        currency = StringUtils.trimToUpperCase(currency);
+    }
 }
