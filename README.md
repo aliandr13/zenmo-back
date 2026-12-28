@@ -307,7 +307,7 @@ The client IP (IPv6: its /64 network) comes from `X-Real-IP`, which is trusted o
 reverse proxy must overwrite that header, as `zenmo-ui/caddy/zenmo-app.caddy` does. Rejected attempts are logged as WARN
 with the IP; after deploying, check there that real client IPs appear and not the Docker gateway's.
 
-Registering also queues an email with a confirmation link, `<zenmo.web-url>/confirm-email?token=…` (only while email is
+Registering also queues an email with a confirmation link, `<zenmo.web-url>/confirm-email#token=…` (only while email is
 enabled). Users can log in without confirming. Every email has its own link; using one invalidates the user's others.
 The time zone from `X-Time-Zone` is saved with the new user.
 

@@ -54,7 +54,8 @@ public class VerificationEmailRenderer implements EmailRenderer {
         tokens.deleteExpired(user.getId(), now);
         tokens.save(user.getId(), TokenUtils.hash(token), now.plus(TOKEN_TTL), now);
 
-        String link = webUrl + "/confirm-email?token=" + token;
+        // In the fragment, not the query: browsers don't send it to the server, so it can't end up in access logs.
+        String link = webUrl + "/confirm-email#token=" + token;
         String text =
                 """
                 Please confirm your email address for Zenmo:

@@ -41,7 +41,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @ImportTestcontainers(PostgresTestcontainer.class)
 class EmailVerificationIT {
 
-    private static final Pattern LINK = Pattern.compile("https://web\\.example\\.com/confirm-email\\?token=(\\S+)");
+    private static final Pattern LINK = Pattern.compile("https://web\\.example\\.com/confirm-email#token=(\\S+)");
 
     private final String email = "verify-" + UUID.randomUUID() + "@example.com";
 

@@ -36,11 +36,11 @@ class VerificationEmailRendererTest {
         EmailContent content = renderer.render(user, Map.of()).orElseThrow();
 
         assertThat(renderer.type()).isEqualTo(EmailType.VERIFY_EMAIL);
-        String prefix = "\nhttps://web.example.com/confirm-email?token=";
+        String prefix = "\nhttps://web.example.com/confirm-email#token=";
         assertThat(content.text()).contains(prefix);
-        String token = content.text().split("\\?token=")[1].split("\n")[0];
+        String token = content.text().split("#token=")[1].split("\n")[0];
         assertThat(token).hasSize(43);
-        assertThat(content.html()).contains("href=\"https://web.example.com/confirm-email?token=" + token + "\"");
+        assertThat(content.html()).contains("href=\"https://web.example.com/confirm-email#token=" + token + "\"");
         ArgumentCaptor<String> hash = ArgumentCaptor.forClass(String.class);
         verify(tokens).save(eq(user.getId()), hash.capture(), eq(NOW.plus(Duration.ofHours(24))), eq(NOW));
         assertThat(hash.getValue()).isEqualTo(TokenUtils.hash(token));
