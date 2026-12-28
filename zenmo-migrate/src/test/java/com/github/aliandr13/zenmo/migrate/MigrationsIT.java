@@ -53,7 +53,7 @@ class MigrationsIT {
                 ResultSet rs = st.executeQuery(
                         "SELECT count(*), bool_and(success) FROM flyway_schema_history WHERE version IS NOT NULL")) {
             rs.next();
-            assertThat(rs.getInt(1)).isEqualTo(11);
+            assertThat(rs.getInt(1)).isEqualTo(9);
             assertThat(rs.getBoolean(2)).isTrue();
         }
     }
