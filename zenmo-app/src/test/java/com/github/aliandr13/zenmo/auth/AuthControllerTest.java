@@ -7,6 +7,7 @@ import com.github.aliandr13.zenmo.auth.dto.TokensResponse;
 import com.github.aliandr13.zenmo.security.AuthFacade;
 import com.github.aliandr13.zenmo.security.CurrentUser;
 import com.github.aliandr13.zenmo.security.JwtProperties;
+import java.time.Duration;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -15,6 +16,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockHttpServletRequest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -39,7 +41,20 @@ class AuthControllerTest {
         RefreshTokenCookies cookies = new RefreshTokenCookies(
                 new RefreshCookieProperties("zenmo_refresh", "/api/auth", true),
                 new JwtProperties("secret", "issuer", 900, 3600));
-        authController = new AuthController(authService, authFacade, cookies);
+        authController = new AuthController(authService, authGate(true), authFacade, cookies);
+    }
+
+    private static AuthGate authGate(boolean registrationEnabled) {
+        return new AuthGate(registrationEnabled, new AuthLimitsProperties(
+                10, Duration.ofMinutes(1), 5, Duration.ofMinutes(15), 5, Duration.ofHours(1)));
+    }
+
+    @Test
+    void configTellsWhetherRegistrationIsEnabled() {
+        assertThat(authController.config().getBody().registrationEnabled()).isTrue();
+
+        AuthController closed = new AuthController(authService, authGate(false), authFacade, null);
+        assertThat(closed.config().getBody().registrationEnabled()).isFalse();
     }
 
     private static String setCookie(ResponseEntity<?> response) {
@@ -53,7 +68,7 @@ class AuthControllerTest {
 
         RegisterRequest request = new RegisterRequest("test@example.com", "password123");
 
-        ResponseEntity<TokensResponse> response = authController.register(request);
+        ResponseEntity<TokensResponse> response = authController.register(request, new MockHttpServletRequest());
 
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().accessToken()).isEqualTo("access-token");
@@ -68,7 +83,7 @@ class AuthControllerTest {
 
         LoginRequest request = new LoginRequest("test@example.com", "password123");
 
-        ResponseEntity<TokensResponse> response = authController.login(request);
+        ResponseEntity<TokensResponse> response = authController.login(request, new MockHttpServletRequest());
 
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().accessToken()).isEqualTo("access-token");

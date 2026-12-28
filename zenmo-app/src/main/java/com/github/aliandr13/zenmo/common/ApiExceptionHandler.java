@@ -1,6 +1,8 @@
 package com.github.aliandr13.zenmo.common;
 
 import com.github.aliandr13.zenmo.auth.InvalidRefreshTokenException;
+import com.github.aliandr13.zenmo.auth.RegistrationClosedException;
+import com.github.aliandr13.zenmo.auth.TooManyAttemptsException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import java.sql.SQLException;
@@ -14,6 +16,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.dao.QueryTimeoutException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.UncategorizedSQLException;
@@ -88,6 +91,28 @@ public class ApiExceptionHandler {
     public ResponseEntity<ApiError> handleInvalidRefreshToken(
             InvalidRefreshTokenException ex, HttpServletRequest request) {
         return error(HttpStatus.UNAUTHORIZED, ex.getMessage(), request.getRequestURI(), null);
+    }
+
+    /**
+     * Handles a registration while registration is turned off.
+     */
+    @ExceptionHandler(RegistrationClosedException.class)
+    public ResponseEntity<ApiError> handleRegistrationClosed(
+            RegistrationClosedException ex, HttpServletRequest request) {
+        return error(HttpStatus.FORBIDDEN, ex.getMessage(), request.getRequestURI(), null);
+    }
+
+    /**
+     * Handles a login or registration over its rate limit: 429 with {@code Retry-After} in seconds.
+     */
+    @ExceptionHandler(TooManyAttemptsException.class)
+    public ResponseEntity<ApiError> handleTooManyAttempts(
+            TooManyAttemptsException ex, HttpServletRequest request) {
+        ResponseEntity<ApiError> response = error(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage(),
+                request.getRequestURI(), null);
+        return ResponseEntity.status(response.getStatusCode())
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()))
+                .body(response.getBody());
     }
 
     /**

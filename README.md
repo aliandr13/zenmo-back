@@ -98,6 +98,10 @@ Key properties:
 | `zenmo.refresh-cookie.secure`   | `true` (dev: `false`)           | `Secure` flag on the refresh cookie; env `ZENMO_REFRESHCOOKIE_SECURE` |
 | `zenmo.refresh-cookie.name`     | `zenmo_refresh`                 | Refresh cookie name                 |
 | `zenmo.refresh-cookie.path`     | `/api/auth`                     | Refresh cookie path                 |
+| `zenmo.registration-enabled`    | `${ZENMO_REGISTRATION_ENABLED:true}` | `false` turns sign-up off (403). Register your own account first |
+| `zenmo.auth-limits.logins-per-ip` / `…-window` | `10` / `1m`      | Login attempts per client IP        |
+| `zenmo.auth-limits.failed-logins-per-email` / `…-window` | `5` / `15m` | Wrong passwords per email, from any IP |
+| `zenmo.auth-limits.registrations-per-ip` / `…-window` | `5` / `1h` | Registration attempts per client IP |
 | `zenmo.default-time-zone`       | `${ZENMO_DEFAULT_TIME_ZONE:}`   | Zone for "today" when a request has no `X-Time-Zone` header (empty = the server's zone, UTC in Docker) |
 
 CORS allows `http://localhost:5173`, `http://localhost:3000`, and `https://zenmo.fyi`.
@@ -194,11 +198,21 @@ The refresh token rotates on every refresh; the previous one stops working.
 
 | Method | Path                 | Auth | Description                                                                                    |
 |--------|----------------------|------|------------------------------------------------------------------------------------------------|
-| `POST` | `/api/auth/register` | No   | Body: `{ "email", "password" }` (password 8–200 chars); returns `{ "accessToken", "refreshToken" }`. 409 if the email is taken |
-| `POST` | `/api/auth/login`    | No   | Same body/response                                                                             |
+| `GET`  | `/api/auth/config`   | No   | `{ "registrationEnabled" }`: whether sign-up is open                                           |
+| `POST` | `/api/auth/register` | No   | Body: `{ "email", "password" }` (password 8–200 chars); returns `{ "accessToken", "refreshToken" }`. 409 if the email is taken, 403 if registration is closed, 429 over the limit |
+| `POST` | `/api/auth/login`    | No   | Same body/response. 401 for wrong credentials, 429 over the limit                              |
 | `POST` | `/api/auth/refresh`  | No   | Body `{ "refreshToken" }` or the `zenmo_refresh` cookie (body wins); returns new tokens + cookie. 401 if missing/invalid/expired/revoked |
 | `POST` | `/api/auth/logout`   | No   | Body `{ "refreshToken" }` or the cookie; revokes the token, clears the cookie; always 204        |
 | `GET`  | `/api/auth/me`       | Yes  | Current user                                                                                   |
+
+Login and registration are rate limited (`zenmo.auth-limits.*`). Over a limit they return **429** with `Retry-After`
+(seconds) and the same message whether or not the email is registered. A successful login clears the email's failed
+attempts. While an email is over its limit, the right password gets a 429 too; existing sessions keep working, since
+refresh and logout are not limited. The counters are in memory: per API instance, and a restart resets them.
+
+The client IP (IPv6: its /64 network) comes from `X-Real-IP`, which is trusted only from a private or loopback peer. The
+reverse proxy must overwrite that header, as `zenmo-ui/caddy/zenmo-app.caddy` does. Rejected attempts are logged as WARN
+with the IP; after deploying, check there that real client IPs appear and not the Docker gateway's.
 
 ### Accounts
 
