@@ -1,5 +1,6 @@
 package com.github.aliandr13.zenmo.email;
 
+import com.github.aliandr13.zenmo.user.AppUser;
 import com.github.aliandr13.zenmo.utils.CollectionUtils;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -26,13 +27,16 @@ public class EmailOutboxJdbcRepository implements EmailOutboxRepository {
             """;
     private static final String CLAIM_NEXT =
             """
-            UPDATE email_outbox SET attempts = attempts + 1, next_attempt_at = ?
-            WHERE id = (SELECT id FROM email_outbox
-                        WHERE status = 'PENDING' AND next_attempt_at <= ? AND attempts < ?
-                        ORDER BY next_attempt_at
-                        LIMIT 1
-                        FOR UPDATE SKIP LOCKED)
-            RETURNING id, user_id, type, params, attempts
+            UPDATE email_outbox e SET attempts = e.attempts + 1, next_attempt_at = ?
+            FROM app_user u
+            WHERE u.id = e.user_id
+              AND e.id = (SELECT id FROM email_outbox
+                          WHERE status = 'PENDING' AND next_attempt_at <= ? AND attempts < ?
+                          ORDER BY next_attempt_at
+                          LIMIT 1
+                          FOR UPDATE SKIP LOCKED)
+            RETURNING e.id, e.type, e.params, e.attempts,
+                      e.user_id, u.email, u.password_hash, u.created_at AS user_created_at
             """;
     private static final String MARK_SENT =
             "UPDATE email_outbox SET status = 'SENT', sent_at = ?, last_error = NULL WHERE id = ?";
@@ -45,6 +49,11 @@ public class EmailOutboxJdbcRepository implements EmailOutboxRepository {
             """
             UPDATE email_outbox SET status = 'FAILED', last_error = ?
             WHERE id = ? AND attempts = ? AND status = 'PENDING'
+            """;
+    private static final String FAIL_EXPIRED =
+            """
+            UPDATE email_outbox SET status = 'FAILED', last_error = COALESCE(last_error, 'Too old to send')
+            WHERE status = 'PENDING' AND next_attempt_at <= ? AND created_at < ?
             """;
     private static final String FAIL_EXHAUSTED =
             """
@@ -83,13 +92,22 @@ public class EmailOutboxJdbcRepository implements EmailOutboxRepository {
     }
 
     @Override
+    public int failExpired(Instant now, Instant createdBefore) {
+        return jdbc.update(FAIL_EXPIRED, Timestamp.from(now), Timestamp.from(createdBefore));
+    }
+
+    @Override
     public int failExhausted(Instant now, int maxAttempts) {
         return jdbc.update(FAIL_EXHAUSTED, Timestamp.from(now), maxAttempts);
     }
 
     private static final RowMapper<OutboxEmail> ROW_MAPPER = (rs, rowNum) -> new OutboxEmail(
             rs.getObject("id", UUID.class),
-            rs.getObject("user_id", UUID.class),
+            new AppUser(
+                    rs.getObject("user_id", UUID.class),
+                    rs.getString("email"),
+                    rs.getString("password_hash"),
+                    rs.getTimestamp("user_created_at").toInstant()),
             rs.getString("type"),
             rs.getString("params"),
             rs.getInt("attempts"));

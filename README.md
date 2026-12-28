@@ -144,7 +144,8 @@ INSERT INTO email_outbox (user_id, type) SELECT id, 'TEST' FROM app_user WHERE e
 SELECT status, attempts, next_attempt_at, last_error FROM email_outbox ORDER BY created_at DESC LIMIT 5;
 ```
 
-A failed email is retried 7 times over about 33 hours, then marked `FAILED`.
+A failed email is retried 7 times over about 33 hours, then marked `FAILED`. So is an email still unsent 2 days after it
+was queued, e.g. because email was turned off in between.
 
 ### 5. Tests and quality checks
 

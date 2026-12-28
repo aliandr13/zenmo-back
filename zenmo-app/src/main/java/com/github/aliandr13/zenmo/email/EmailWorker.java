@@ -1,7 +1,5 @@
 package com.github.aliandr13.zenmo.email;
 
-import com.github.aliandr13.zenmo.user.AppUser;
-import com.github.aliandr13.zenmo.user.AppUserRepository;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -39,6 +37,11 @@ public class EmailWorker {
     static final int MAX_ATTEMPTS = RETRY_DELAYS.size() + 1;
     /** Longer than one attempt can take with the SMTP timeouts. */
     static final Duration LEASE = Duration.ofMinutes(5);
+    /**
+     * Older emails are given up instead of sent, e.g. when email is turned on again after weeks. Longer than all the
+     * retries take.
+     */
+    static final Duration MAX_AGE = Duration.ofDays(2);
     static final int MAX_EMAILS_PER_RUN = 50;
     static final int MAX_ERROR_LENGTH = 500;
 
@@ -46,7 +49,6 @@ public class EmailWorker {
     };
 
     private final EmailOutboxRepository repository;
-    private final AppUserRepository users;
     private final EmailSender sender;
     private final JsonMapper jsonMapper;
     private final Clock clock;
@@ -55,10 +57,9 @@ public class EmailWorker {
     /**
      * Constructor.
      */
-    public EmailWorker(EmailOutboxRepository repository, AppUserRepository users, EmailSender sender,
-                       JsonMapper jsonMapper, Clock clock, List<EmailRenderer> renderers) {
+    public EmailWorker(EmailOutboxRepository repository, EmailSender sender, JsonMapper jsonMapper,
+                       Clock clock, List<EmailRenderer> renderers) {
         this.repository = repository;
-        this.users = users;
         this.sender = sender;
         this.jsonMapper = jsonMapper;
         this.clock = clock;
@@ -70,7 +71,12 @@ public class EmailWorker {
      * Sends the emails that are due, at most {@link #MAX_EMAILS_PER_RUN}.
      */
     public void sendDueEmails() {
-        int exhausted = repository.failExhausted(clock.instant(), MAX_ATTEMPTS);
+        Instant start = clock.instant();
+        int expired = repository.failExpired(start, start.minus(MAX_AGE));
+        if (expired > 0) {
+            log.error("Gave up on {} emails: older than {}", expired, MAX_AGE);
+        }
+        int exhausted = repository.failExhausted(start, MAX_ATTEMPTS);
         if (exhausted > 0) {
             log.error("Gave up on {} emails: interrupted during the last attempt", exhausted);
         }
@@ -85,26 +91,23 @@ public class EmailWorker {
     }
 
     private void process(OutboxEmail email) {
-        Optional<AppUser> user = users.findById(email.userId());
-        if (user.isEmpty()) {
-            return; // the user was deleted after the claim, and the email with them
-        }
         try {
-            send(email, user.get());
+            send(email);
         } catch (Exception e) {
             handleFailure(email, e);
             return;
         }
         repository.markSent(email.id(), clock.instant());
-        log.info("Sent {} email {} to user {}", email.type(), email.id(), email.userId());
+        log.info("Sent {} email {} to user {}", email.type(), email.id(), email.user().getId());
     }
 
-    private void send(OutboxEmail email, AppUser user) {
+    private void send(OutboxEmail email) {
         EmailRenderer renderer = renderers.get(email.type());
         if (renderer == null) {
             throw new IllegalStateException("No renderer for email type " + email.type());
         }
-        sender.send(user.getEmail(), renderer.render(user, jsonMapper.readValue(email.params(), PARAMS_TYPE)));
+        Map<String, String> params = jsonMapper.readValue(email.params(), PARAMS_TYPE);
+        sender.send(email.user().getEmail(), renderer.render(email.user(), params));
     }
 
     private void handleFailure(OutboxEmail email, Exception e) {

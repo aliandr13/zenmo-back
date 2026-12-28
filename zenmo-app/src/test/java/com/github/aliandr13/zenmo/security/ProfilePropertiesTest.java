@@ -69,6 +69,7 @@ class ProfilePropertiesTest {
             assertThat(env.getProperty("spring.mail.host")).isEqualTo("smtp.resend.com");
             assertThat(env.getProperty("spring.mail.port")).isEqualTo("587");
             assertThat(env.getProperty("spring.mail.properties.mail.smtp.starttls.required")).isEqualTo("true");
+            assertThat(env.getProperty("spring.mail.properties.mail.smtp.quitwait")).isEqualTo("false");
             assertThat(env.getProperty("management.health.mail.enabled")).isEqualTo("false");
         });
     }

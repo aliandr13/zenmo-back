@@ -1,7 +1,6 @@
 package com.github.aliandr13.zenmo.email;
 
 import com.github.aliandr13.zenmo.user.AppUser;
-import com.github.aliandr13.zenmo.user.AppUserRepository;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -15,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.mail.MailSendException;
 import tools.jackson.databind.json.JsonMapper;
@@ -25,6 +25,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -39,7 +40,6 @@ class EmailWorkerTest {
     private static final AppUser USER = new AppUser(UUID.randomUUID(), "user@example.com", "hash", NOW);
 
     private final EmailOutboxRepository repository = mock(EmailOutboxRepository.class);
-    private final AppUserRepository users = mock(AppUserRepository.class);
     private final EmailSender sender = mock(EmailSender.class);
     private final EmailRenderer renderer = mock(EmailRenderer.class);
     private EmailWorker worker;
@@ -48,8 +48,7 @@ class EmailWorkerTest {
     void setUp() {
         when(renderer.type()).thenReturn(EmailType.TEST);
         when(renderer.render(USER, Map.of("a", "b"))).thenReturn(CONTENT);
-        when(users.findById(USER.getId())).thenReturn(Optional.of(USER));
-        worker = new EmailWorker(repository, users, sender, JsonMapper.shared(), Clock.fixed(NOW, ZoneOffset.UTC),
+        worker = new EmailWorker(repository, sender, JsonMapper.shared(), Clock.fixed(NOW, ZoneOffset.UTC),
                 List.of(renderer));
     }
 
@@ -108,7 +107,7 @@ class EmailWorkerTest {
     @Test
     void unreadableEmailsAreRetriedAndDoNotBlockTheNextOne() {
         OutboxEmail unknown = email("FROM_A_NEWER_VERSION", 1);
-        OutboxEmail badParams = new OutboxEmail(UUID.randomUUID(), USER.getId(), "TEST", "{\"a\":[1]}", 1);
+        OutboxEmail badParams = new OutboxEmail(UUID.randomUUID(), USER, "TEST", "{\"a\":[1]}", 1);
         OutboxEmail good = email("TEST", 1);
         claim(unknown, badParams, good);
 
@@ -132,14 +131,21 @@ class EmailWorkerTest {
     }
 
     @Test
-    void skipsTheEmailOfADeletedUser() {
-        claim(email("TEST", 1));
-        when(users.findById(USER.getId())).thenReturn(Optional.empty());
+    void givesUpOnOldEmailsBeforeClaiming() {
+        when(repository.claimNext(any(), any(), anyInt())).thenReturn(Optional.empty());
 
         worker.sendDueEmails();
 
-        verifyNoInteractions(sender);
-        verify(repository, never()).markSent(any(), any());
+        InOrder order = inOrder(repository);
+        order.verify(repository).failExpired(NOW, NOW.minus(Duration.ofDays(2)));
+        order.verify(repository).claimNext(any(), any(), anyInt());
+    }
+
+    @Test
+    void retriesEndBeforeAnEmailIsTooOld() {
+        Duration retries = EmailWorker.RETRY_DELAYS.stream().reduce(Duration.ZERO, Duration::plus);
+
+        assertThat(EmailWorker.MAX_AGE).isGreaterThan(retries);
     }
 
     @Test
@@ -162,6 +168,6 @@ class EmailWorkerTest {
     }
 
     private static OutboxEmail email(String type, int attempts) {
-        return new OutboxEmail(UUID.randomUUID(), USER.getId(), type, "{\"a\":\"b\"}", attempts);
+        return new OutboxEmail(UUID.randomUUID(), USER, type, "{\"a\":\"b\"}", attempts);
     }
 }

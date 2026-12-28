@@ -20,7 +20,8 @@ public interface EmailOutboxRepository {
 
     /**
      * Takes the longest-due email that has attempts left: counts the attempt and moves the next one to
-     * {@code leaseUntil}, so nobody else takes it meanwhile. Rows another worker is claiming are skipped.
+     * {@code leaseUntil}, so nobody else takes it meanwhile. The recipient is read in the same statement. Rows another
+     * worker is claiming are skipped.
      */
     Optional<OutboxEmail> claimNext(Instant now, Instant leaseUntil, int maxAttempts);
 
@@ -38,6 +39,13 @@ public interface EmailOutboxRepository {
      * Gives up on an email after a failure. Does nothing if the email was claimed again since.
      */
     void markFailed(OutboxEmail email, String error);
+
+    /**
+     * Gives up on due emails queued before {@code createdBefore}. An email being sent isn't due, so it is left alone.
+     *
+     * @return number of emails
+     */
+    int failExpired(Instant now, Instant createdBefore);
 
     /**
      * Gives up on due emails without attempts left: the API stopped during their last attempt.

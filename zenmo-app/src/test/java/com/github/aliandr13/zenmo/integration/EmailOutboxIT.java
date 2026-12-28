@@ -10,6 +10,7 @@ import com.github.aliandr13.zenmo.user.AppUser;
 import com.github.aliandr13.zenmo.user.AppUserRepository;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -33,6 +34,7 @@ import org.testcontainers.containers.wait.strategy.Wait;
 import tools.jackson.databind.JsonNode;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 
 /**
  * Queued emails (#77) reach a real SMTP server (Mailpit). The schedule doesn't fire during the test (1 h interval);
@@ -189,6 +191,41 @@ class EmailOutboxIT {
         assertThat(claim(1)).isEmpty();
         assertThat(repository.failExhausted(Instant.now(), 1)).isEqualTo(1);
         assertThat(count("status = 'FAILED'")).isEqualTo(1);
+    }
+
+    @Test
+    void claimReadsTheRecipient() {
+        enqueue(null);
+
+        AppUser recipient = claim(8).orElseThrow().user();
+
+        assertThat(recipient.getId()).isEqualTo(user.getId());
+        assertThat(recipient.getEmail()).isEqualTo(user.getEmail());
+        assertThat(recipient.getPasswordHash()).isEqualTo("x");
+        assertThat(recipient.getCreatedAt()).isCloseTo(user.getCreatedAt(), within(1, ChronoUnit.MILLIS));
+    }
+
+    @Test
+    void oldEmailIsFailedInsteadOfSent() {
+        enqueue(null);
+        jdbc.update("UPDATE email_outbox SET created_at = now() - INTERVAL '49 hours' WHERE user_id = ?",
+                user.getId());
+
+        worker.sendDueEmails();
+
+        assertThat(received().get("messages_count").asInt()).isZero();
+        assertThat(count("status = 'FAILED' AND attempts = 0 AND last_error = 'Too old to send'")).isEqualTo(1);
+    }
+
+    @Test
+    void oldEmailBeingSentIsNotExpired() {
+        enqueue(null);
+        claim(8).orElseThrow();
+        Instant now = Instant.now();
+
+        repository.failExpired(now, now.plusSeconds(60));
+
+        assertThat(count("status = 'PENDING'")).isEqualTo(1);
     }
 
     private Optional<OutboxEmail> inAnotherThread() {
