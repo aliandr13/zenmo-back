@@ -169,6 +169,7 @@ class EmailOutboxIT {
 
         repository.markFailed(first, "late");
         repository.scheduleRetry(first, Instant.now(), "late");
+        repository.markSkipped(first);
 
         assertThat(count("status = 'PENDING' AND attempts = 2 AND last_error IS NULL")).isEqualTo(1);
     }

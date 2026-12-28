@@ -9,6 +9,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Optional;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -44,7 +45,10 @@ public class VerificationEmailRenderer implements EmailRenderer {
     }
 
     @Override
-    public EmailContent render(AppUser user, Map<String, String> params) {
+    public Optional<EmailContent> render(AppUser user, Map<String, String> params) {
+        if (user.getEmailVerifiedAt() != null) {
+            return Optional.empty(); // confirmed with an earlier link while this email was queued
+        }
         String token = TokenUtils.randomToken(TOKEN_BYTES);
         Instant now = clock.instant();
         tokens.deleteExpired(user.getId(), now);
@@ -65,6 +69,6 @@ public class VerificationEmailRenderer implements EmailRenderer {
                 <p><a href="%s">Confirm email</a></p>
                 <p>The link works once and expires in 24 hours. If you didn't sign up for Zenmo, ignore this email.</p>
                 """.formatted(link);
-        return new EmailContent("Confirm your email address", text, html);
+        return Optional.of(new EmailContent("Confirm your email address", text, html));
     }
 }

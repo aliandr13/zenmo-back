@@ -31,6 +31,11 @@ public interface EmailOutboxRepository {
     void markSent(UUID id, Instant sentAt);
 
     /**
+     * Closes an email that isn't needed any more. Does nothing if the email was claimed again since.
+     */
+    void markSkipped(OutboxEmail email);
+
+    /**
      * Schedules the next attempt after a failure. Does nothing if the email was claimed again since.
      */
     void scheduleRetry(OutboxEmail email, Instant nextAttemptAt, String error);

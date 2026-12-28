@@ -148,7 +148,8 @@ SELECT status, attempts, next_attempt_at, last_error FROM email_outbox ORDER BY 
 ```
 
 A failed email is retried 7 times over about 33 hours, then marked `FAILED`. So is an email still unsent 2 days after it
-was queued, e.g. because email was turned off in between.
+was queued, e.g. because email was turned off in between. `SKIPPED` = not needed any more when its turn came (the address
+was already confirmed).
 
 ### 5. Tests and quality checks
 

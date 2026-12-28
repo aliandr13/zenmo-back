@@ -98,6 +98,21 @@ class EmailVerificationIT {
     }
 
     @Test
+    void emailStillQueuedWhenTheUserConfirmsIsNotSent() {
+        String accessToken = register();
+        String token = receiveLink();
+        assertThat(resend(accessToken)).isEqualTo(204);
+
+        assertThat(verify(token)).isEqualTo(204);
+        worker.sendDueEmails();
+
+        assertThat(emailCount()).isEqualTo(1);
+        assertThat(tokenCount(userId())).isZero();
+        assertThat(jdbc.queryForList("SELECT status FROM email_outbox WHERE user_id = ? ORDER BY created_at",
+                String.class, userId())).containsExactly("SENT", "SKIPPED");
+    }
+
+    @Test
     void expiredAndUnknownTokensAreRejected() {
         register();
         UUID userId = userId();

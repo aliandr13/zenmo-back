@@ -32,7 +32,7 @@ class EmailSenderTest {
 
     @Test
     void sendsTextAndHtmlFromTheConfiguredSender() throws Exception {
-        EmailContent content = new TestEmailRenderer().render(null, Map.of());
+        EmailContent content = new TestEmailRenderer().render(null, Map.of()).orElseThrow();
 
         sender("Zenmo <no-reply@example.com>").send("user@example.com", content);
 

@@ -42,6 +42,11 @@ public class EmailOutboxJdbcRepository implements EmailOutboxRepository {
             """;
     private static final String MARK_SENT =
             "UPDATE email_outbox SET status = 'SENT', sent_at = ?, last_error = NULL WHERE id = ?";
+    private static final String MARK_SKIPPED =
+            """
+            UPDATE email_outbox SET status = 'SKIPPED', last_error = NULL
+            WHERE id = ? AND attempts = ? AND status = 'PENDING'
+            """;
     private static final String SCHEDULE_RETRY =
             """
             UPDATE email_outbox SET next_attempt_at = ?, last_error = ?
@@ -81,6 +86,11 @@ public class EmailOutboxJdbcRepository implements EmailOutboxRepository {
     @Override
     public void markSent(UUID id, Instant sentAt) {
         jdbc.update(MARK_SENT, Timestamp.from(sentAt), id);
+    }
+
+    @Override
+    public void markSkipped(OutboxEmail email) {
+        jdbc.update(MARK_SKIPPED, email.id(), email.attempts());
     }
 
     @Override

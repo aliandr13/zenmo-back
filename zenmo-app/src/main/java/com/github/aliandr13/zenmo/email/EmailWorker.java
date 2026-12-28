@@ -91,23 +91,32 @@ public class EmailWorker {
     }
 
     private void process(OutboxEmail email) {
+        boolean sent;
         try {
-            send(email);
+            sent = send(email);
         } catch (Exception e) {
             handleFailure(email, e);
+            return;
+        }
+        if (!sent) {
+            repository.markSkipped(email);
+            log.info("Skipped {} email {}: not needed any more", email.type(), email.id());
             return;
         }
         repository.markSent(email.id(), clock.instant());
         log.info("Sent {} email {} to user {}", email.type(), email.id(), email.user().getId());
     }
 
-    private void send(OutboxEmail email) {
+    /** Returns false when there is nothing to send any more. */
+    private boolean send(OutboxEmail email) {
         EmailRenderer renderer = renderers.get(email.type());
         if (renderer == null) {
             throw new IllegalStateException("No renderer for email type " + email.type());
         }
         Map<String, String> params = jsonMapper.readValue(email.params(), PARAMS_TYPE);
-        sender.send(email.user().getEmail(), renderer.render(email.user(), params));
+        Optional<EmailContent> content = renderer.render(email.user(), params);
+        content.ifPresent(c -> sender.send(email.user().getEmail(), c));
+        return content.isPresent();
     }
 
     private void handleFailure(OutboxEmail email, Exception e) {

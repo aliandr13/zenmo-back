@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -17,6 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 class VerificationEmailRendererTest {
 
@@ -31,7 +33,7 @@ class VerificationEmailRendererTest {
         VerificationEmailRenderer renderer =
                 new VerificationEmailRenderer(tokens, Clock.fixed(NOW, ZoneOffset.UTC), webUrl);
 
-        EmailContent content = renderer.render(user, Map.of());
+        EmailContent content = renderer.render(user, Map.of()).orElseThrow();
 
         assertThat(renderer.type()).isEqualTo(EmailType.VERIFY_EMAIL);
         String prefix = "\nhttps://web.example.com/confirm-email?token=";
@@ -43,5 +45,15 @@ class VerificationEmailRendererTest {
         verify(tokens).save(eq(user.getId()), hash.capture(), eq(NOW.plus(Duration.ofHours(24))), eq(NOW));
         assertThat(hash.getValue()).isEqualTo(TokenUtils.hash(token));
         verify(tokens).deleteExpired(user.getId(), NOW);
+    }
+
+    @Test
+    void confirmedUserGetsNoEmailAndNoToken() {
+        AppUser user = new AppUser(UUID.randomUUID(), "user@example.com", "hash", NOW, NOW, null);
+        VerificationEmailRenderer renderer =
+                new VerificationEmailRenderer(tokens, Clock.fixed(NOW, ZoneOffset.UTC), "https://web.example.com");
+
+        assertThat(renderer.render(user, Map.of())).isEmpty();
+        verifyNoInteractions(tokens);
     }
 }

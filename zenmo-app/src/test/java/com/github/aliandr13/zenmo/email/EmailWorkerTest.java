@@ -47,7 +47,7 @@ class EmailWorkerTest {
     @BeforeEach
     void setUp() {
         when(renderer.type()).thenReturn(EmailType.TEST);
-        when(renderer.render(USER, Map.of("a", "b"))).thenReturn(CONTENT);
+        when(renderer.render(USER, Map.of("a", "b"))).thenReturn(Optional.of(CONTENT));
         worker = new EmailWorker(repository, sender, JsonMapper.shared(), Clock.fixed(NOW, ZoneOffset.UTC),
                 List.of(renderer));
     }
@@ -127,6 +127,20 @@ class EmailWorkerTest {
         worker.sendDueEmails();
 
         verify(repository).scheduleRetry(eq(email), any(), contains("bad month"));
+        verifyNoInteractions(sender);
+    }
+
+    @Test
+    void emailThatIsNotNeededAnyMoreIsClosedWithoutSending() {
+        OutboxEmail email = email("TEST", 2);
+        claim(email);
+        when(renderer.render(any(), any())).thenReturn(Optional.empty());
+
+        worker.sendDueEmails();
+
+        verify(repository).markSkipped(email);
+        verify(repository, never()).markSent(any(), any());
+        verify(repository, never()).scheduleRetry(any(), any(), any());
         verifyNoInteractions(sender);
     }
 
