@@ -9,7 +9,7 @@ their payments, recurring bills, categories, transactions and transfers, with JW
 - **PostgreSQL** with plain `JdbcTemplate` repositories (no JPA/ORM — every query is hand-written SQL)
 - **Flyway** migrations via the standalone `zenmo-migrate` module
 - **JWT** (access + refresh tokens, JJWT)
-- **Testcontainers** (integration tests on PostgreSQL 18 in Docker)
+- **Testcontainers** (integration tests on PostgreSQL 19 in Docker)
 
 ## Requirements
 
@@ -119,7 +119,7 @@ java -jar zenmo-app/target/zenmo.jar
 
 ### 5. Tests and quality checks
 
-Unit tests need no database. Integration tests run on PostgreSQL 18 in a Docker container (Testcontainers), with
+Unit tests need no database. Integration tests run on PostgreSQL 19 in a Docker container (Testcontainers), with
 the schema built by the `zenmo-migrate` migrations, so Docker must be running for `mvn verify`:
 
 ```bash
@@ -146,6 +146,30 @@ tag="v$(sed -nE 's|.*<revision>(.+)</revision>.*|\1|p' pom.xml)" && git tag "$ta
 ```
 
 `docker-compose.yml` runs `latest` unless `ZENMO_BACK_VERSION` (API + migrate) or `ZENMO_UI_VERSION` pins a version.
+
+### 7. Upgrading PostgreSQL to a new major version
+
+A new major version (e.g. `postgres:18` → `postgres:19`) doesn't start on the old version's data: dump it, start the
+new version on an empty volume and restore. For the Compose stack, with the **old** `docker-compose.yml` still in place:
+
+```bash
+docker compose stop ui api
+docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > zenmodb.dump
+docker compose down
+# Keep a copy of the old data for a rollback, then free the volume
+docker volume create zenmo_postgres_data_old
+docker run --rm -v zenmo_postgres_data:/from:ro -v zenmo_postgres_data_old:/to postgres:18 cp -a /from/. /to
+docker volume rm zenmo_postgres_data
+```
+
+Check that each command succeeded before removing the volume. Then switch to the new `docker-compose.yml` and restore
+before anything else starts (the migrations must not run on the empty database first):
+
+```bash
+docker compose up -d --wait postgres
+docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" --exit-on-error -d "$POSTGRES_DB"' < zenmodb.dump
+docker compose up -d
+```
 
 ## API overview
 

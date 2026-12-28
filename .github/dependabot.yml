@@ -1,6 +1,6 @@
 # Dependabot version updates (aliandr13/zenmo#5), weekly. maven: minor + patch in one grouped PR, majors as
 # separate PRs. github-actions and docker: one grouped PR with all updates, majors included.
-# docker-compose: watches postgres:18 (major tag only, so a PR means postgres:19); then update the copy in
+# docker-compose: watches postgres:19 (major tag only, so a PR means postgres:20); then update the copy in
 # PostgresTestcontainer (a Java string, not covered) to match.
 version: 2
 updates:
@@ -39,7 +39,7 @@ updates:
       docker:
         patterns: ['*']
 
-  # docker-compose.yml: postgres:18 only (our own ghcr.io/aliandr13/* images are released by tag, #44)
+  # docker-compose.yml: postgres:19 only (our own ghcr.io/aliandr13/* images are released by tag, #44)
   - package-ecosystem: docker-compose
     directory: /
     schedule:
