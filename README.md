@@ -130,11 +130,14 @@ the schema built by the `zenmo-migrate` migrations, so Docker must be running fo
 
 ```bash
 mvn clean test                                               # unit tests (*Test)
-mvn verify                                                   # + integration tests (*IT, Docker), JaCoCo ≥ 80% line coverage
+mvn verify                                                   # + integration tests (*IT, Docker), JaCoCo ≥ 80%, PIT
 mvn verify -DskipITs                                         # without integration tests (no Docker)
+mvn verify -DskipPitest                                      # without PIT mutation tests
 mvn -pl zenmo-app -Dtest=AccountServiceTest test             # single test class
-mvn -pl zenmo-app org.pitest:pitest-maven:mutationCoverage   # PIT mutation tests (≥ 80% strength)
 mvn checkstyle:check                                         # Google Java Style
+
+# PIT mutation tests only (≥ 80% test strength)
+mvn -pl zenmo-app test-compile org.pitest:pitest-maven:mutationCoverage
 ```
 
 ### 6. Releases (Docker images)
@@ -144,7 +147,8 @@ CI (`.github/workflows/maven.yml`) builds and tests every pull request and every
 or created with a GitHub Release, whose target must be `main`: otherwise the Release is left without images). The tag
 must equal `<revision>` in `pom.xml`. The images get the tags `X.Y.Z` and `latest` (`latest` only for the highest tag,
 so rebuilding an older release doesn't move it back), and the workflow creates the GitHub Release with generated notes
-if it doesn't exist yet. To release, after the version bump is merged:
+if it doesn't exist yet. Two parallel jobs check the code: `build` (everything except PIT) and `mutation-tests` (PIT);
+images are published only when both pass. To release, after the version bump is merged:
 
 ```bash
 git checkout main && git pull
