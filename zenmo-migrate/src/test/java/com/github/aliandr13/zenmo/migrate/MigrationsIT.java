@@ -30,7 +30,7 @@ class MigrationsIT {
     private static final UUID TEST_USER = UUID.randomUUID();
 
     @Container
-    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18");
+    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:19");
 
     private static UUID checking;
     private static UUID card;
