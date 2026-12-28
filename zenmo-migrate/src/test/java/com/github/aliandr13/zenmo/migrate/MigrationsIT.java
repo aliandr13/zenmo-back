@@ -53,7 +53,7 @@ class MigrationsIT {
                 ResultSet rs = st.executeQuery(
                         "SELECT count(*), bool_and(success) FROM flyway_schema_history WHERE version IS NOT NULL")) {
             rs.next();
-            assertThat(rs.getInt(1)).isEqualTo(8);
+            assertThat(rs.getInt(1)).isEqualTo(9);
             assertThat(rs.getBoolean(2)).isTrue();
         }
     }
@@ -210,6 +210,31 @@ class MigrationsIT {
                         + bill + "'")) {
             rs.next();
             assertThat(rs.getBoolean(1)).isTrue();
+        }
+    }
+
+    @Test
+    void outboxEmailIsPendingByDefaultAndUniquePerDedupeKey() throws SQLException {
+        String insert = "INSERT INTO email_outbox (user_id, type, dedupe_key) VALUES ('" + TEST_USER + "', 'TEST', ";
+        execute(insert + "NULL)");
+        execute(insert + "NULL)");
+        execute(insert + "'once')");
+
+        assertSqlState("23505", () -> execute(insert + "'once')"));
+        assertSqlState("23514", () -> execute("UPDATE email_outbox SET status = 'OTHER'"));
+        assertSqlState("23514", () -> execute("UPDATE email_outbox SET status = 'SENT'"));
+        assertSqlState("23514", () -> execute("UPDATE email_outbox SET params = '[]'"));
+        try (Connection c = connect(); Statement st = c.createStatement();
+                ResultSet rs = st.executeQuery("SELECT count(*) FROM email_outbox "
+                        + "WHERE status = 'PENDING' AND attempts = 0 AND next_attempt_at <= now() AND params = '{}'")) {
+            rs.next();
+            assertThat(rs.getInt(1)).isEqualTo(3);
+        }
+    }
+
+    private static void execute(String sql) throws SQLException {
+        try (Connection c = connect(); Statement st = c.createStatement()) {
+            st.executeUpdate(sql);
         }
     }
 

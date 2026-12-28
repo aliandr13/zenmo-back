@@ -60,6 +60,31 @@ class ProfilePropertiesTest {
         });
     }
 
+    @Test
+    void prodEmailIsOffByDefaultAndRequiresTls() {
+        runner.withPropertyValues("spring.profiles.active=prod").run(context -> {
+            var env = context.getEnvironment();
+            assertThat(env.getProperty("zenmo.mail.enabled")).isEqualTo("false");
+            assertThat(env.getProperty("zenmo.mail.from")).isEqualTo("Zenmo <no-reply@zenmo.fyi>");
+            assertThat(env.getProperty("spring.mail.host")).isEqualTo("smtp.resend.com");
+            assertThat(env.getProperty("spring.mail.port")).isEqualTo("587");
+            assertThat(env.getProperty("spring.mail.properties.mail.smtp.starttls.required")).isEqualTo("true");
+            assertThat(env.getProperty("management.health.mail.enabled")).isEqualTo("false");
+        });
+    }
+
+    @Test
+    void devSendsEmailToLocalMailpitWithoutLogin() {
+        runner.withPropertyValues("spring.profiles.active=dev").run(context -> {
+            var env = context.getEnvironment();
+            assertThat(env.getProperty("zenmo.mail.enabled")).isEqualTo("true");
+            assertThat(env.getProperty("spring.mail.host")).isEqualTo("localhost");
+            assertThat(env.getProperty("spring.mail.username")).isEmpty();
+            assertThat(env.getProperty("spring.mail.properties.mail.smtp.starttls.required")).isEqualTo("false");
+            assertThat(env.getProperty("management.health.mail.enabled")).isEqualTo("false");
+        });
+    }
+
     @Configuration
     @EnableConfigurationProperties(CorsProperties.class)
     static class CorsConfig {

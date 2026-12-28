@@ -1,0 +1,46 @@
+package com.github.aliandr13.zenmo.email;
+
+import com.github.aliandr13.zenmo.utils.UuidUtils;
+import java.time.Clock;
+import java.util.Map;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Queues emails; {@link EmailWorker} sends them.
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class EmailOutbox {
+
+    private final EmailOutboxRepository repository;
+    private final EmailProperties properties;
+    private final JsonMapper jsonMapper;
+    private final Clock clock;
+
+    /**
+     * Queues an email in the caller's transaction (required), so it is sent only if the change it is about is
+     * committed. Skipped while email is disabled: turning it on later must not send old emails.
+     *
+     * @param params    parameters for the type's {@link EmailRenderer}; never a raw token
+     * @param dedupeKey the email is queued only once per key; {@code null} = always queued
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void enqueue(UUID userId, EmailType type, Map<String, String> params, String dedupeKey) {
+        if (!properties.enabled()) {
+            log.info("Email is disabled, {} email skipped", type);
+            return;
+        }
+        boolean added = repository.insert(UuidUtils.uuidV7(), userId, type, jsonMapper.writeValueAsString(params),
+                dedupeKey, clock.instant());
+        if (!added) {
+            log.info("{} email {} was already queued", type, dedupeKey);
+        }
+    }
+}

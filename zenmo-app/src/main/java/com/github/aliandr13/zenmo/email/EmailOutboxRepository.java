@@ -1,0 +1,48 @@
+package com.github.aliandr13.zenmo.email;
+
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Repository for queued emails.
+ */
+public interface EmailOutboxRepository {
+
+    /**
+     * Queues an email that is due at {@code now}.
+     *
+     * @param params    JSON object
+     * @param dedupeKey optional; nothing is queued when a row already has this key
+     * @return whether a row was added
+     */
+    boolean insert(UUID id, UUID userId, EmailType type, String params, String dedupeKey, Instant now);
+
+    /**
+     * Takes the longest-due email that has attempts left: counts the attempt and moves the next one to
+     * {@code leaseUntil}, so nobody else takes it meanwhile. Rows another worker is claiming are skipped.
+     */
+    Optional<OutboxEmail> claimNext(Instant now, Instant leaseUntil, int maxAttempts);
+
+    /**
+     * Marks an email as sent.
+     */
+    void markSent(UUID id, Instant sentAt);
+
+    /**
+     * Schedules the next attempt after a failure. Does nothing if the email was claimed again since.
+     */
+    void scheduleRetry(OutboxEmail email, Instant nextAttemptAt, String error);
+
+    /**
+     * Gives up on an email after a failure. Does nothing if the email was claimed again since.
+     */
+    void markFailed(OutboxEmail email, String error);
+
+    /**
+     * Gives up on due emails without attempts left: the API stopped during their last attempt.
+     *
+     * @return number of emails
+     */
+    int failExhausted(Instant now, int maxAttempts);
+}

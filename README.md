@@ -104,6 +104,10 @@ Key properties:
 | `zenmo.auth-limits.registrations-per-ip` / `…-window` | `5` / `1h` | Registration attempts per client IP |
 | `zenmo.cors.allowed-origins`    | localhost and 127.0.0.1, ports 5173 and 3000 (prod: `https://zenmo.fyi`) | Origins that may call the API from a browser, comma-separated; env `ZENMO_CORS_ALLOWED_ORIGINS` |
 | `zenmo.default-time-zone`       | `${ZENMO_DEFAULT_TIME_ZONE:}`   | Zone for "today" when a request has no `X-Time-Zone` header (empty = the server's zone, UTC in Docker) |
+| `zenmo.mail.enabled`            | `${ZENMO_MAIL_ENABLED:false}` (dev: `true`) | `false` = emails are neither queued nor sent |
+| `zenmo.mail.from`               | `${ZENMO_MAIL_FROM:Zenmo <no-reply@zenmo.fyi>}` | Sender; its domain must be verified in Resend |
+| `spring.mail.host` / `.port`    | `${ZENMO_MAIL_HOST:smtp.resend.com}` / `${ZENMO_MAIL_PORT:587}` (dev: `localhost:1025`) | SMTP server; STARTTLS is required outside dev |
+| `spring.mail.password`          | `${ZENMO_MAIL_PASSWORD:}`       | Resend API key; required when email is enabled (not in dev) |
 
 In `prod` all beans are created at startup (`spring.main.lazy-initialization=false`), so a broken config stops the app
 instead of failing the first request; other profiles start lazily.
@@ -122,6 +126,25 @@ Or build and run the API JAR:
 mvn clean package -DskipTests
 java -jar zenmo-app/target/zenmo.jar
 ```
+
+#### Email in development
+
+The dev profile sends all email to [Mailpit](https://mailpit.axllent.org/), which shows it on <http://localhost:8025>
+and delivers nothing. Without it the API works too; emails stay queued and are retried.
+
+```bash
+docker run -d --name zenmo-mailpit -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit:v1.35.1
+```
+
+Emails are queued in `email_outbox` and sent by a background worker within about 10 s. To check delivery (also in
+production, with your own address), queue a test email for a registered user:
+
+```sql
+INSERT INTO email_outbox (user_id, type) SELECT id, 'TEST' FROM app_user WHERE email = 'test@email.com';
+SELECT status, attempts, next_attempt_at, last_error FROM email_outbox ORDER BY created_at DESC LIMIT 5;
+```
+
+A failed email is retried 7 times over about 33 hours, then marked `FAILED`.
 
 ### 5. Tests and quality checks
 
@@ -211,6 +234,10 @@ Optional:
 | `ZENMO_CORS_ALLOWED_ORIGINS`             | `https://zenmo.fyi` | Origins that may call the API from a browser            |
 | `ZENMO_DEFAULT_TIME_ZONE`                | empty (UTC)         | Zone for "today" when a client sends none               |
 | `ZENMO_REFRESHCOOKIE_SECURE`             | `true`              | `false` only for plain HTTP on a host other than localhost |
+| `ZENMO_MAIL_ENABLED`                     | `false`             | `true` sends email through Resend                       |
+| `ZENMO_MAIL_PASSWORD`                    | empty               | Resend API key; required when email is enabled          |
+| `ZENMO_MAIL_FROM`                        | `Zenmo <no-reply@zenmo.fyi>` | Sender; verify its domain in Resend first      |
+| `ZENMO_MAIL_HOST`, `ZENMO_MAIL_PORT`     | `smtp.resend.com`, `587` | SMTP server; if the host blocks 587, use `2587`    |
 | `HTTP_PORT`, `HTTPS_PORT`                | `80`, `443`         | Published ports                                         |
 | `API_LOGS_PATH`                          | `./logs/api`        | Host directory for the API's log files                  |
 
@@ -503,6 +530,7 @@ zenmo-app/src/main/java/com/github/aliandr13/zenmo/
 ├── statement/        # Credit card statements: Statement, CreditCycle, controller, service, repository (+ JDBC), DTOs
 ├── loan/             # Loan payments: LoanPayment, controller, service, repository (+ JDBC), DTOs
 ├── bill/             # Recurring bills: Bill, BillCycle, controller, service, repository (+ JDBC), DTOs
+├── email/            # Email outbox (+ JDBC repository), worker, renderers per email type
 ├── security/         # JWT, SecurityConfig, JwtAuthenticationFilter, AuthFacade, @CurrentUser
 ├── user/             # AppUser + JDBC repository
 ├── common/           # ApiError, ApiExceptionHandler, NotFoundException, ConflictException
