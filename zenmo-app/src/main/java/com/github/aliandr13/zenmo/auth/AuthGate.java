@@ -4,6 +4,7 @@ import com.github.aliandr13.zenmo.common.ConflictException;
 import com.github.aliandr13.zenmo.utils.StringUtils;
 import com.github.benmanes.caffeine.cache.Ticker;
 import java.time.Duration;
+import java.util.UUID;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -12,8 +13,9 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.stereotype.Component;
 
 /**
- * Decides whether a login or registration may run: the registration flag and the rate limits (#61). The counters are
- * in memory, so they are per API instance and a restart resets them. Rejected attempts are logged with the client IP.
+ * Decides whether a login, registration or email confirmation may run: the registration flag and the rate limits
+ * (#61). The counters are in memory, so they are per API instance and a restart resets them. Rejected attempts are
+ * logged with the client IP.
  */
 @Slf4j
 @Component
@@ -23,6 +25,8 @@ public class AuthGate {
     private final AttemptLimiter loginsByIp;
     private final AttemptLimiter failedLoginsByEmail;
     private final AttemptLimiter registrationsByIp;
+    private final AttemptLimiter emailVerificationsByIp;
+    private final AttemptLimiter verificationEmailsByUser;
 
     /**
      * Constructor.
@@ -40,6 +44,10 @@ public class AuthGate {
                 limits.failedLoginsPerEmail(), limits.failedLoginsPerEmailWindow(), ticker);
         this.registrationsByIp = new AttemptLimiter(
                 limits.registrationsPerIp(), limits.registrationsPerIpWindow(), ticker);
+        this.emailVerificationsByIp = new AttemptLimiter(
+                limits.emailVerificationsPerIp(), limits.emailVerificationsPerIpWindow(), ticker);
+        this.verificationEmailsByUser = new AttemptLimiter(
+                limits.verificationEmailsPerUser(), limits.verificationEmailsPerUserWindow(), ticker);
     }
 
     /**
@@ -86,6 +94,28 @@ public class AuthGate {
         }
         failedLoginsByEmail.reset(emailKey);
         return result;
+    }
+
+    /**
+     * Confirms an email address, unless the client is over its limit.
+     */
+    void verifyEmail(ClientIp client, Runnable verification) {
+        acquire(emailVerificationsByIp, client.limitKey(), "Email confirmation", "IP", client);
+        verification.run();
+    }
+
+    /**
+     * Sends a user another confirmation link, unless they are over their limit. A request that fails doesn't count.
+     */
+    void sendVerificationEmail(UUID userId, ClientIp client, Runnable sending) {
+        String key = userId.toString();
+        acquire(verificationEmailsByUser, key, "Confirmation link", "user", client);
+        try {
+            sending.run();
+        } catch (RuntimeException e) {
+            verificationEmailsByUser.release(key);
+            throw e;
+        }
     }
 
     private static void acquire(AttemptLimiter limiter, String key, String action, String limitedBy, ClientIp client) {

@@ -37,7 +37,7 @@ class EmailWorkerTest {
 
     private static final Instant NOW = Instant.parse("2027-01-10T12:00:00Z");
     private static final EmailContent CONTENT = new EmailContent("Subject", "Text", "<p>Text</p>");
-    private static final AppUser USER = new AppUser(UUID.randomUUID(), "user@example.com", "hash", NOW);
+    private static final AppUser USER = new AppUser(UUID.randomUUID(), "user@example.com", "hash", NOW, null, null);
 
     private final EmailOutboxRepository repository = mock(EmailOutboxRepository.class);
     private final EmailSender sender = mock(EmailSender.class);

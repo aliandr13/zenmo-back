@@ -21,7 +21,10 @@ import static org.mockito.Mockito.verify;
 class AppUserJdbcRepositorySaveBindingTest {
 
     private static final String INSERT_SQL =
-            "INSERT INTO app_user (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)";
+            """
+            INSERT INTO app_user (id, email, password_hash, created_at, email_verified_at, time_zone)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """;
 
     @Mock
     private JdbcTemplate jdbcTemplate;
@@ -33,7 +36,8 @@ class AppUserJdbcRepositorySaveBindingTest {
     void saveBindsCreatedAtAsSqlTimestamp() {
         UUID id = UUID.fromString("11111111-1111-1111-1111-111111111111");
         Instant created = Instant.parse("2026-04-03T21:46:47Z");
-        AppUser user = new AppUser(id, "test@email.com", "hash", created);
+        Instant verified = created.plusSeconds(60);
+        AppUser user = new AppUser(id, "test@email.com", "hash", created, verified, "America/Chicago");
 
         repository.save(user);
 
@@ -42,6 +46,8 @@ class AppUserJdbcRepositorySaveBindingTest {
                 eq(id),
                 eq("test@email.com"),
                 eq("hash"),
-                eq(Timestamp.from(created)));
+                eq(Timestamp.from(created)),
+                eq(Timestamp.from(verified)),
+                eq("America/Chicago"));
     }
 }

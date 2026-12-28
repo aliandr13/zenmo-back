@@ -98,6 +98,8 @@ services:
       ZENMO_MAIL_PORT: ${ZENMO_MAIL_PORT:-587}
       ZENMO_MAIL_PASSWORD: ${ZENMO_MAIL_PASSWORD:-}
       ZENMO_MAIL_FROM: ${ZENMO_MAIL_FROM:-Zenmo <no-reply@zenmo.fyi>}
+      # Address of the web UI, for the links in emails
+      ZENMO_WEB_URL: ${ZENMO_WEB_URL:-https://zenmo.fyi}
     volumes:
       - ${API_LOGS_PATH:-./logs/api}:/app/logs
     depends_on:

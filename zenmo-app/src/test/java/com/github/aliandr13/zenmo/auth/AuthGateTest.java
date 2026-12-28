@@ -2,6 +2,8 @@ package com.github.aliandr13.zenmo.auth;
 
 import com.github.aliandr13.zenmo.common.ConflictException;
 import java.time.Duration;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
@@ -22,7 +24,8 @@ class AuthGateTest {
     private final AtomicLong now = new AtomicLong();
     /** 4 logins a minute per IP, 2 failures in 15 minutes per email, 2 registrations an hour per IP. */
     private final AuthLimitsProperties limits = new AuthLimitsProperties(
-            4, Duration.ofMinutes(1), 2, Duration.ofMinutes(15), 2, Duration.ofHours(1));
+            4, Duration.ofMinutes(1), 2, Duration.ofMinutes(15), 2, Duration.ofHours(1),
+            2, Duration.ofMinutes(1), 2, Duration.ofHours(1));
     private final AuthGate gate = new AuthGate(true, limits, now::get);
 
     @Test
@@ -89,6 +92,37 @@ class AuthGateTest {
         }
 
         assertThat(gate.login(EMAIL, ip(1), OK)).isEqualTo("ok");
+    }
+
+    @Test
+    void limitsConfirmationLinksPerUserWithoutCountingFailures() {
+        UUID user = UUID.randomUUID();
+        for (int i = 0; i < 3; i++) {
+            assertThatThrownBy(() -> gate.sendVerificationEmail(user, ip(1), () -> {
+                throw new ConflictException("off", null);
+            })).isInstanceOf(ConflictException.class);
+        }
+        AtomicInteger sent = new AtomicInteger();
+        gate.sendVerificationEmail(user, ip(1), sent::incrementAndGet);
+        gate.sendVerificationEmail(user, ip(2), sent::incrementAndGet);
+
+        assertThatThrownBy(() -> gate.sendVerificationEmail(user, ip(3), sent::incrementAndGet))
+                .isInstanceOf(TooManyAttemptsException.class);
+        gate.sendVerificationEmail(UUID.randomUUID(), ip(1), sent::incrementAndGet);
+        assertThat(sent).hasValue(3);
+    }
+
+    @Test
+    void limitsEmailConfirmationsPerIpIncludingFailures() {
+        AtomicInteger confirmed = new AtomicInteger();
+        gate.verifyEmail(ip(1), confirmed::incrementAndGet);
+        assertThatThrownBy(() -> gate.verifyEmail(ip(1), () -> {
+            throw new IllegalArgumentException("invalid");
+        })).isInstanceOf(IllegalArgumentException.class);
+
+        assertThatThrownBy(() -> gate.verifyEmail(ip(1), confirmed::incrementAndGet))
+                .isInstanceOf(TooManyAttemptsException.class);
+        assertThat(confirmed).hasValue(1);
     }
 
     private void failLogin(String email, ClientIp ip) {

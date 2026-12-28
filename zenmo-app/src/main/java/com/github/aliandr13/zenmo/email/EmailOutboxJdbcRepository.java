@@ -1,6 +1,7 @@
 package com.github.aliandr13.zenmo.email;
 
 import com.github.aliandr13.zenmo.user.AppUser;
+import com.github.aliandr13.zenmo.user.AppUserJdbcRepository;
 import com.github.aliandr13.zenmo.utils.CollectionUtils;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -36,7 +37,8 @@ public class EmailOutboxJdbcRepository implements EmailOutboxRepository {
                           LIMIT 1
                           FOR UPDATE SKIP LOCKED)
             RETURNING e.id, e.type, e.params, e.attempts,
-                      e.user_id, u.email, u.password_hash, u.created_at AS user_created_at
+                      e.user_id, u.email, u.password_hash, u.created_at AS user_created_at,
+                      u.email_verified_at, u.time_zone
             """;
     private static final String MARK_SENT =
             "UPDATE email_outbox SET status = 'SENT', sent_at = ?, last_error = NULL WHERE id = ?";
@@ -107,7 +109,9 @@ public class EmailOutboxJdbcRepository implements EmailOutboxRepository {
                     rs.getObject("user_id", UUID.class),
                     rs.getString("email"),
                     rs.getString("password_hash"),
-                    rs.getTimestamp("user_created_at").toInstant()),
+                    rs.getTimestamp("user_created_at").toInstant(),
+                    AppUserJdbcRepository.toInstant(rs.getTimestamp("email_verified_at")),
+                    rs.getString("time_zone")),
             rs.getString("type"),
             rs.getString("params"),
             rs.getInt("attempts"));

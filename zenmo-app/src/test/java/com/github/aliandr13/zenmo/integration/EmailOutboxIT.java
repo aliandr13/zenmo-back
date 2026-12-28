@@ -5,6 +5,7 @@ import com.github.aliandr13.zenmo.email.EmailOutboxRepository;
 import com.github.aliandr13.zenmo.email.EmailType;
 import com.github.aliandr13.zenmo.email.EmailWorker;
 import com.github.aliandr13.zenmo.email.OutboxEmail;
+import com.github.aliandr13.zenmo.support.MailpitTestcontainer;
 import com.github.aliandr13.zenmo.support.PostgresTestcontainer;
 import com.github.aliandr13.zenmo.user.AppUser;
 import com.github.aliandr13.zenmo.user.AppUserRepository;
@@ -28,9 +29,6 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.web.client.RestClient;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.wait.strategy.Wait;
 import tools.jackson.databind.JsonNode;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -45,11 +43,6 @@ import static org.assertj.core.api.Assertions.within;
 class EmailOutboxIT {
 
     private static final int CLOSED_PORT = 1;
-
-    /** Stopped by Testcontainers' Ryuk when the JVM exits. */
-    private static final GenericContainer<?> MAILPIT = new GenericContainer<>("axllent/mailpit:v1.35.1")
-            .withExposedPorts(1025, 8025)
-            .waitingFor(Wait.forHttp("/readyz").forPort(8025));
 
     @Autowired
     private EmailOutbox outbox;
@@ -76,14 +69,13 @@ class EmailOutboxIT {
 
     @DynamicPropertySource
     static void mailServer(DynamicPropertyRegistry registry) {
-        MAILPIT.start();
-        registry.add("spring.mail.host", MAILPIT::getHost);
-        registry.add("spring.mail.port", () -> MAILPIT.getMappedPort(1025));
+        MailpitTestcontainer.register(registry);
     }
 
     @BeforeEach
     void createUser() {
-        user = new AppUser(UUID.randomUUID(), "mail-" + UUID.randomUUID() + "@example.com", "x", Instant.now());
+        user = new AppUser(UUID.randomUUID(), "mail-" + UUID.randomUUID() + "@example.com", "x", Instant.now(), null,
+                "America/Chicago");
         users.save(user);
     }
 
@@ -202,6 +194,8 @@ class EmailOutboxIT {
         assertThat(recipient.getId()).isEqualTo(user.getId());
         assertThat(recipient.getEmail()).isEqualTo(user.getEmail());
         assertThat(recipient.getPasswordHash()).isEqualTo("x");
+        assertThat(recipient.getTimeZone()).isEqualTo("America/Chicago");
+        assertThat(recipient.getEmailVerifiedAt()).isNull();
         assertThat(recipient.getCreatedAt()).isCloseTo(user.getCreatedAt(), within(1, ChronoUnit.MILLIS));
     }
 
@@ -256,11 +250,7 @@ class EmailOutboxIT {
                 Integer.class, user.getId());
     }
 
-    /** Mailpit's search result for this test's user. */
     private JsonNode received() {
-        return RestClient.create("http://" + MAILPIT.getHost() + ":" + MAILPIT.getMappedPort(8025)).get()
-                .uri("/api/v1/search?query={query}", "to:" + user.getEmail())
-                .retrieve()
-                .body(JsonNode.class);
+        return MailpitTestcontainer.received(user.getEmail());
     }
 }

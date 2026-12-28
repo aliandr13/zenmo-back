@@ -102,12 +102,15 @@ Key properties:
 | `zenmo.auth-limits.logins-per-ip` / `…-window` | `10` / `1m`      | Login attempts per client IP        |
 | `zenmo.auth-limits.failed-logins-per-email` / `…-window` | `5` / `15m` | Wrong passwords per email, from any IP |
 | `zenmo.auth-limits.registrations-per-ip` / `…-window` | `5` / `1h` | Registration attempts per client IP |
+| `zenmo.auth-limits.email-verifications-per-ip` / `…-window` | `10` / `1m` | Confirmation links opened per client IP |
+| `zenmo.auth-limits.verification-emails-per-user` / `…-window` | `3` / `1h` | Confirmation links requested per user |
 | `zenmo.cors.allowed-origins`    | localhost and 127.0.0.1, ports 5173 and 3000 (prod: `https://zenmo.fyi`) | Origins that may call the API from a browser, comma-separated; env `ZENMO_CORS_ALLOWED_ORIGINS` |
 | `zenmo.default-time-zone`       | `${ZENMO_DEFAULT_TIME_ZONE:}`   | Zone for "today" when a request has no `X-Time-Zone` header (empty = the server's zone, UTC in Docker) |
 | `zenmo.mail.enabled`            | `${ZENMO_MAIL_ENABLED:false}` (dev: `true`) | `false` = emails are neither queued nor sent |
 | `zenmo.mail.from`               | `${ZENMO_MAIL_FROM:Zenmo <no-reply@zenmo.fyi>}` | Sender; its domain must be verified in Resend |
 | `spring.mail.host` / `.port`    | `${ZENMO_MAIL_HOST:smtp.resend.com}` / `${ZENMO_MAIL_PORT:587}` (dev: `localhost:1025`) | SMTP server; STARTTLS is required outside dev |
 | `spring.mail.password`          | `${ZENMO_MAIL_PASSWORD:}`       | Resend API key; required when email is enabled (not in dev) |
+| `zenmo.web-url`                 | `${ZENMO_WEB_URL:https://zenmo.fyi}` (dev: `http://localhost:5173`) | Address of the web UI, for the links in emails |
 
 In `prod` all beans are created at startup (`spring.main.lazy-initialization=false`), so a broken config stops the app
 instead of failing the first request; other profiles start lazily.
@@ -239,6 +242,7 @@ Optional:
 | `ZENMO_MAIL_PASSWORD`                    | empty               | Resend API key; required when email is enabled          |
 | `ZENMO_MAIL_FROM`                        | `Zenmo <no-reply@zenmo.fyi>` | Sender; verify its domain in Resend first      |
 | `ZENMO_MAIL_HOST`, `ZENMO_MAIL_PORT`     | `smtp.resend.com`, `587` | SMTP server; if the host blocks 587, use `2587`    |
+| `ZENMO_WEB_URL`                          | `https://zenmo.fyi` | Address of the web UI, for the links in emails          |
 | `HTTP_PORT`, `HTTPS_PORT`                | `80`, `443`         | Published ports                                         |
 | `API_LOGS_PATH`                          | `./logs/api`        | Host directory for the API's log files                  |
 
@@ -284,6 +288,7 @@ The refresh token rotates on every refresh; the previous one stops working.
 |--------|----------------------|------|------------------------------------------------------------------------------------------------|
 | `GET`  | `/api/auth/config`   | No   | `{ "registrationEnabled" }`: whether sign-up is open                                           |
 | `POST` | `/api/auth/register` | No   | Body: `{ "email", "password" }` (password 8–200 chars); returns `{ "accessToken", "refreshToken" }`. 409 if the email is taken, 403 if registration is closed, 429 over the limit |
+| `POST` | `/api/auth/verify-email` | No | Body: `{ "token" }` from the confirmation link; 204. 400 if it is invalid, expired (24 h) or used, 429 over the limit |
 | `POST` | `/api/auth/login`    | No   | Same body/response. 401 for wrong credentials, 429 over the limit                              |
 | `POST` | `/api/auth/refresh`  | No   | Body `{ "refreshToken" }` or the `zenmo_refresh` cookie (body wins); returns new tokens + cookie. 401 if missing/invalid/expired/revoked |
 | `POST` | `/api/auth/logout`   | No   | Body `{ "refreshToken" }` or the cookie; revokes the token, clears the cookie; always 204        |
@@ -297,6 +302,17 @@ refresh and logout are not limited. The counters are in memory: per API instance
 The client IP (IPv6: its /64 network) comes from `X-Real-IP`, which is trusted only from a private or loopback peer. The
 reverse proxy must overwrite that header, as `zenmo-ui/caddy/zenmo-app.caddy` does. Rejected attempts are logged as WARN
 with the IP; after deploying, check there that real client IPs appear and not the Docker gateway's.
+
+Registering also queues an email with a confirmation link, `<zenmo.web-url>/confirm-email?token=…` (only while email is
+enabled). Users can log in without confirming. Every email has its own link; using one invalidates the user's others.
+The time zone from `X-Time-Zone` is saved with the new user.
+
+### Email settings
+
+| Method | Path                               | Description                                                         |
+|--------|------------------------------------|---------------------------------------------------------------------|
+| `GET`  | `/api/email-settings`              | `{ "email", "emailVerified", "emailEnabled" }`; `emailEnabled` = the API sends email |
+| `POST` | `/api/email-settings/verification` | Sends another confirmation link; 204, also without an email when already confirmed. 409 if email is turned off, 429 over the limit |
 
 ### Accounts
 

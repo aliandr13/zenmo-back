@@ -5,6 +5,9 @@ import com.github.aliandr13.zenmo.auth.dto.RegisterRequest;
 import com.github.aliandr13.zenmo.auth.dto.TokensResponse;
 import com.github.aliandr13.zenmo.common.ConflictException;
 import com.github.aliandr13.zenmo.common.NotFoundException;
+import com.github.aliandr13.zenmo.common.RequestZoneClock;
+import com.github.aliandr13.zenmo.email.EmailOutbox;
+import com.github.aliandr13.zenmo.email.EmailType;
 import com.github.aliandr13.zenmo.security.JwtProperties;
 import com.github.aliandr13.zenmo.security.JwtService;
 import com.github.aliandr13.zenmo.user.AppUser;
@@ -14,6 +17,7 @@ import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -23,10 +27,13 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -58,6 +65,9 @@ class AuthServiceTest {
     @Mock
     private JwtProperties jwtProperties;
 
+    @Mock
+    private EmailOutbox emailOutbox;
+
     @InjectMocks
     private AuthService authService;
 
@@ -82,6 +92,9 @@ class AuthServiceTest {
         AppUser created = captor.getValue();
         assertThat(created.getEmail()).isEqualTo("user@example.com");
         assertThat(created.getPasswordHash()).isEqualTo("encoded");
+        assertThat(created.getEmailVerifiedAt()).isNull();
+        assertThat(created.getTimeZone()).isNull();
+        verify(emailOutbox).enqueue(created.getId(), EmailType.VERIFY_EMAIL, Map.of(), null);
 
         // refresh token: 64 random bytes, base64url; only its SHA-256 hash is stored
         byte[] zeroBytes = new byte[64];
@@ -103,6 +116,23 @@ class AuthServiceTest {
     }
 
     @Test
+    void registerSavesTheTimeZoneOfTheRequest() {
+        given(jwtProperties.refreshTtlSeconds()).willReturn(3600L);
+        MockHttpServletRequest httpRequest = new MockHttpServletRequest();
+        httpRequest.addHeader(RequestZoneClock.HEADER, "America/Chicago");
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(httpRequest));
+        try {
+            authService.register(new RegisterRequest("user@example.com", "password123"));
+        } finally {
+            RequestContextHolder.resetRequestAttributes();
+        }
+
+        ArgumentCaptor<AppUser> user = ArgumentCaptor.forClass(AppUser.class);
+        verify(users).save(user.capture());
+        assertThat(user.getValue().getTimeZone()).isEqualTo("America/Chicago");
+    }
+
+    @Test
     void registerThrowsWhenEmailAlreadyRegistered() {
         RegisterRequest request = new RegisterRequest("user@example.com", "password123");
         given(passwordEncoder.encode("password123")).willReturn("encoded");
@@ -113,7 +143,7 @@ class AuthServiceTest {
                 .hasMessage("Email already registered")
                 .hasCauseInstanceOf(DuplicateKeyException.class);
 
-        verifyNoInteractions(jwtService, refreshTokens);
+        verifyNoInteractions(jwtService, refreshTokens, emailOutbox);
     }
 
     @Test
@@ -122,7 +152,7 @@ class AuthServiceTest {
         Authentication auth = new UsernamePasswordAuthenticationToken("user@example.com", "password123");
         given(authenticationManager.authenticate(any(Authentication.class))).willReturn(auth);
 
-        AppUser user = new AppUser(UUID.randomUUID(), "user@example.com", "hashed", Instant.now());
+        AppUser user = new AppUser(UUID.randomUUID(), "user@example.com", "hashed", Instant.now(), null, null);
         given(users.findByEmail("user@example.com")).willReturn(Optional.of(user));
         given(jwtService.generateAccessToken(user.getId(), user.getEmail())).willReturn("access-token");
 
@@ -152,7 +182,7 @@ class AuthServiceTest {
 
         given(jwtProperties.refreshTtlSeconds()).willReturn(3600L);
 
-        AppUser user = new AppUser(userId, "user@example.com", "hashed", Instant.now());
+        AppUser user = new AppUser(userId, "user@example.com", "hashed", Instant.now(), null, null);
         given(users.findById(userId)).willReturn(Optional.of(user));
         given(jwtService.generateAccessToken(userId, "user@example.com")).willReturn("access-token");
 

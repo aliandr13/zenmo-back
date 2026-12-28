@@ -26,7 +26,7 @@ class SecurityConfigTest {
     void userDetailsServiceLoadsUserAndWrapsInUserPrincipal() {
         AppUserRepository repo = mock(AppUserRepository.class);
         UUID userId = UUID.randomUUID();
-        AppUser user = new AppUser(userId, "user@example.com", "hashed", Instant.now());
+        AppUser user = new AppUser(userId, "user@example.com", "hashed", Instant.now(), null, null);
         given(repo.findByEmail("user@example.com")).willReturn(Optional.of(user));
 
         var uds = securityConfig.userDetailsService(repo);

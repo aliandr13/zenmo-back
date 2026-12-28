@@ -5,17 +5,18 @@ import com.github.aliandr13.zenmo.auth.dto.RegisterRequest;
 import com.github.aliandr13.zenmo.auth.dto.TokensResponse;
 import com.github.aliandr13.zenmo.common.ConflictException;
 import com.github.aliandr13.zenmo.common.NotFoundException;
+import com.github.aliandr13.zenmo.common.RequestZoneClock;
+import com.github.aliandr13.zenmo.email.EmailOutbox;
+import com.github.aliandr13.zenmo.email.EmailType;
 import com.github.aliandr13.zenmo.security.JwtProperties;
 import com.github.aliandr13.zenmo.security.JwtService;
 import com.github.aliandr13.zenmo.user.AppUser;
 import com.github.aliandr13.zenmo.user.AppUserRepository;
 import com.github.aliandr13.zenmo.utils.StringUtils;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.security.SecureRandom;
+import com.github.aliandr13.zenmo.utils.TokenUtils;
 import java.time.Instant;
-import java.util.Base64;
+import java.time.ZoneId;
+import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
@@ -33,26 +34,31 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class AuthService {
 
+    private static final int REFRESH_TOKEN_BYTES = 64;
+
     private final AppUserRepository users;
     private final RefreshTokenRepository refreshTokens;
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
     private final JwtService jwtService;
     private final JwtProperties jwtProperties;
-    private final SecureRandom secureRandom = new SecureRandom();
+    private final EmailOutbox emailOutbox;
 
     /**
-     * Registers a new user and returns tokens.
+     * Registers a new user, queues the email with the confirmation link and returns tokens. The user can use the app
+     * without confirming the address.
      */
     @Transactional
     public TokensResponse register(RegisterRequest request) {
         AppUser user = new AppUser(UUID.randomUUID(), StringUtils.normalize(request.email()),
-                passwordEncoder.encode(request.password()), Instant.now());
+                passwordEncoder.encode(request.password()), Instant.now(), null,
+                RequestZoneClock.requestZone().map(ZoneId::getId).orElse(null));
         try {
             users.save(user);
         } catch (DuplicateKeyException e) {
             throw new ConflictException("Email already registered", e);
         }
+        emailOutbox.enqueue(user.getId(), EmailType.VERIFY_EMAIL, Map.of(), null);
 
         return issueTokens(user);
     }
@@ -79,7 +85,7 @@ public class AuthService {
      */
     @Transactional
     public TokensResponse refresh(String refreshToken) {
-        String hash = hashToken(refreshToken);
+        String hash = TokenUtils.hash(refreshToken);
         RefreshToken stored = refreshTokens.findByTokenHash(hash)
                 .orElseThrow(() -> new InvalidRefreshTokenException("Invalid refresh token"));
 
@@ -99,7 +105,7 @@ public class AuthService {
      */
     @Transactional
     public void logout(String refreshToken) {
-        refreshTokens.findByTokenHash(hashToken(refreshToken)).ifPresent(refreshTokens::delete);
+        refreshTokens.findByTokenHash(TokenUtils.hash(refreshToken)).ifPresent(refreshTokens::delete);
     }
 
     private TokensResponse issueTokens(AppUser user) {
@@ -109,11 +115,9 @@ public class AuthService {
     }
 
     private String createRefreshToken(UUID userId) {
-        byte[] bytes = new byte[64];
-        secureRandom.nextBytes(bytes);
-        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        String token = TokenUtils.randomToken(REFRESH_TOKEN_BYTES);
 
-        String hash = hashToken(token);
+        String hash = TokenUtils.hash(token);
         Instant now = Instant.now();
         Instant exp = now.plusSeconds(jwtProperties.refreshTtlSeconds());
 
@@ -121,19 +125,4 @@ public class AuthService {
         refreshTokens.save(entity);
         return token;
     }
-
-    private String hashToken(String token) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] hashBytes = digest.digest(token.getBytes(StandardCharsets.UTF_8));
-            StringBuilder sb = new StringBuilder(hashBytes.length * 2);
-            for (byte b : hashBytes) {
-                sb.append(String.format("%02x", b));
-            }
-            return sb.toString();
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 not available", e);
-        }
-    }
 }
-

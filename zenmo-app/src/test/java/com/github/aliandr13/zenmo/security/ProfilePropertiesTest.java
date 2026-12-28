@@ -66,6 +66,7 @@ class ProfilePropertiesTest {
             var env = context.getEnvironment();
             assertThat(env.getProperty("zenmo.mail.enabled")).isEqualTo("false");
             assertThat(env.getProperty("zenmo.mail.from")).isEqualTo("Zenmo <no-reply@zenmo.fyi>");
+            assertThat(env.getProperty("zenmo.web-url")).isEqualTo("https://zenmo.fyi");
             assertThat(env.getProperty("spring.mail.host")).isEqualTo("smtp.resend.com");
             assertThat(env.getProperty("spring.mail.port")).isEqualTo("587");
             assertThat(env.getProperty("spring.mail.properties.mail.smtp.starttls.required")).isEqualTo("true");
@@ -81,6 +82,7 @@ class ProfilePropertiesTest {
             assertThat(env.getProperty("zenmo.mail.enabled")).isEqualTo("true");
             assertThat(env.getProperty("spring.mail.host")).isEqualTo("localhost");
             assertThat(env.getProperty("spring.mail.username")).isEmpty();
+            assertThat(env.getProperty("zenmo.web-url")).isEqualTo("http://localhost:5173");
             assertThat(env.getProperty("spring.mail.properties.mail.smtp.starttls.required")).isEqualTo("false");
             assertThat(env.getProperty("management.health.mail.enabled")).isEqualTo("false");
         });

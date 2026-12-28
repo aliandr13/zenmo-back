@@ -5,6 +5,7 @@ import com.github.aliandr13.zenmo.auth.dto.LoginRequest;
 import com.github.aliandr13.zenmo.auth.dto.RefreshRequest;
 import com.github.aliandr13.zenmo.auth.dto.RegisterRequest;
 import com.github.aliandr13.zenmo.auth.dto.TokensResponse;
+import com.github.aliandr13.zenmo.auth.dto.VerifyEmailRequest;
 import com.github.aliandr13.zenmo.security.AuthFacade;
 import com.github.aliandr13.zenmo.security.CurrentUser;
 import jakarta.servlet.http.HttpServletRequest;
@@ -20,7 +21,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * REST controller for auth (config, register, login, refresh, logout, me).
+ * REST controller for auth (config, register, verify email, login, refresh, logout, me).
  *
  * <p>Tokens are returned in the JSON body (used by the iOS app). The refresh token is also set as an
  * HttpOnly cookie (used by the web UI, which never stores it in JavaScript-readable storage).
@@ -31,6 +32,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthService authService;
+    private final EmailVerificationService verificationService;
     private final AuthGate authGate;
     private final AuthFacade authFacade;
     private final RefreshTokenCookies refreshCookies;
@@ -38,9 +40,10 @@ public class AuthController {
     /**
      * Constructor.
      */
-    public AuthController(AuthService authService, AuthGate authGate, AuthFacade authFacade,
-                          RefreshTokenCookies refreshCookies) {
+    public AuthController(AuthService authService, EmailVerificationService verificationService, AuthGate authGate,
+                          AuthFacade authFacade, RefreshTokenCookies refreshCookies) {
         this.authService = authService;
+        this.verificationService = verificationService;
         this.authGate = authGate;
         this.authFacade = authFacade;
         this.refreshCookies = refreshCookies;
@@ -63,6 +66,17 @@ public class AuthController {
         log.info("Register request: {}", request.email());
         return withRefreshCookie(
                 authGate.register(ClientIp.of(httpRequest), () -> authService.register(request)));
+    }
+
+    /**
+     * Confirms an email address with the token from the link. 400 when the token is invalid, expired or used, 429 over
+     * the limit per client IP. Needs no login: the link may be opened on another device.
+     */
+    @PostMapping("/verify-email")
+    public ResponseEntity<Void> verifyEmail(
+            @Valid @RequestBody VerifyEmailRequest request, HttpServletRequest httpRequest) {
+        authGate.verifyEmail(ClientIp.of(httpRequest), () -> verificationService.verify(request.token()));
+        return ResponseEntity.noContent().build();
     }
 
     /**
