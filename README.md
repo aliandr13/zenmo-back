@@ -130,11 +130,14 @@ the schema built by the `zenmo-migrate` migrations, so Docker must be running fo
 
 ```bash
 mvn clean test                                               # unit tests (*Test)
-mvn verify                                                   # + integration tests (*IT, Docker), JaCoCo ≥ 80% line coverage
+mvn verify                                                   # + integration tests (*IT, Docker), JaCoCo ≥ 80%, PIT
 mvn verify -DskipITs                                         # without integration tests (no Docker)
+mvn verify -DskipPitest                                      # without PIT mutation tests
 mvn -pl zenmo-app -Dtest=AccountServiceTest test             # single test class
-mvn -pl zenmo-app org.pitest:pitest-maven:mutationCoverage   # PIT mutation tests (≥ 80% strength)
 mvn checkstyle:check                                         # Google Java Style
+
+# PIT mutation tests only (≥ 80% test strength)
+mvn -pl zenmo-app test-compile org.pitest:pitest-maven:mutationCoverage
 ```
 
 ### 6. Releases (Docker images)
