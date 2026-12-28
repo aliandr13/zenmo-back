@@ -4,6 +4,7 @@ import com.github.aliandr13.zenmo.auth.dto.LoginRequest;
 import com.github.aliandr13.zenmo.auth.dto.RefreshRequest;
 import com.github.aliandr13.zenmo.auth.dto.RegisterRequest;
 import com.github.aliandr13.zenmo.auth.dto.TokensResponse;
+import com.github.aliandr13.zenmo.auth.dto.VerifyEmailRequest;
 import com.github.aliandr13.zenmo.security.AuthFacade;
 import com.github.aliandr13.zenmo.security.CurrentUser;
 import com.github.aliandr13.zenmo.security.JwtProperties;
@@ -32,6 +33,9 @@ class AuthControllerTest {
     private AuthService authService;
 
     @Mock
+    private EmailVerificationService verificationService;
+
+    @Mock
     private AuthFacade authFacade;
 
     private AuthController authController;
@@ -41,19 +45,20 @@ class AuthControllerTest {
         RefreshTokenCookies cookies = new RefreshTokenCookies(
                 new RefreshCookieProperties("zenmo_refresh", "/api/auth", true),
                 new JwtProperties("secret", "issuer", 900, 3600));
-        authController = new AuthController(authService, authGate(true), authFacade, cookies);
+        authController = new AuthController(authService, verificationService, authGate(true), authFacade, cookies);
     }
 
     private static AuthGate authGate(boolean registrationEnabled) {
         return new AuthGate(registrationEnabled, new AuthLimitsProperties(
-                10, Duration.ofMinutes(1), 5, Duration.ofMinutes(15), 5, Duration.ofHours(1)));
+                10, Duration.ofMinutes(1), 5, Duration.ofMinutes(15), 5, Duration.ofHours(1), 1, Duration.ofMinutes(1),
+                3, Duration.ofHours(1), 5, 10, 50));
     }
 
     @Test
     void configTellsWhetherRegistrationIsEnabled() {
         assertThat(authController.config().getBody().registrationEnabled()).isTrue();
 
-        AuthController closed = new AuthController(authService, authGate(false), authFacade, null);
+        AuthController closed = new AuthController(authService, verificationService, authGate(false), authFacade, null);
         assertThat(closed.config().getBody().registrationEnabled()).isFalse();
     }
 
@@ -74,6 +79,18 @@ class AuthControllerTest {
         assertThat(response.getBody().accessToken()).isEqualTo("access-token");
         assertThat(response.getBody().refreshToken()).isEqualTo("refresh-token");
         assertThat(setCookie(response)).startsWith("zenmo_refresh=refresh-token;");
+    }
+
+    @Test
+    void verifyEmailIsLimitedPerIp() {
+        VerifyEmailRequest request = new VerifyEmailRequest("token");
+
+        assertThat(authController.verifyEmail(request, new MockHttpServletRequest()).getStatusCode().value())
+                .isEqualTo(204);
+        assertThatThrownBy(() -> authController.verifyEmail(request, new MockHttpServletRequest()))
+                .isInstanceOf(TooManyAttemptsException.class);
+
+        verify(verificationService).verify("token");
     }
 
     @Test

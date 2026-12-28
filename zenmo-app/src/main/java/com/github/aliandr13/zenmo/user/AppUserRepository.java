@@ -1,5 +1,6 @@
 package com.github.aliandr13.zenmo.user;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -24,4 +25,10 @@ public interface AppUserRepository {
      * @throws org.springframework.dao.DuplicateKeyException if the email is already registered
      */
     void save(AppUser user);
+
+    /**
+     * Records when the email address was confirmed; keeps the first time if it already is. Locks the user's row until
+     * the end of the transaction.
+     */
+    void markEmailVerified(UUID id, Instant verifiedAt);
 }

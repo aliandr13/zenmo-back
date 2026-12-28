@@ -37,7 +37,7 @@ class EmailWorkerTest {
 
     private static final Instant NOW = Instant.parse("2027-01-10T12:00:00Z");
     private static final EmailContent CONTENT = new EmailContent("Subject", "Text", "<p>Text</p>");
-    private static final AppUser USER = new AppUser(UUID.randomUUID(), "user@example.com", "hash", NOW);
+    private static final AppUser USER = new AppUser(UUID.randomUUID(), "user@example.com", "hash", NOW, null, null);
 
     private final EmailOutboxRepository repository = mock(EmailOutboxRepository.class);
     private final EmailSender sender = mock(EmailSender.class);
@@ -47,7 +47,7 @@ class EmailWorkerTest {
     @BeforeEach
     void setUp() {
         when(renderer.type()).thenReturn(EmailType.TEST);
-        when(renderer.render(USER, Map.of("a", "b"))).thenReturn(CONTENT);
+        when(renderer.render(USER, Map.of("a", "b"))).thenReturn(Optional.of(CONTENT));
         worker = new EmailWorker(repository, sender, JsonMapper.shared(), Clock.fixed(NOW, ZoneOffset.UTC),
                 List.of(renderer));
     }
@@ -127,6 +127,20 @@ class EmailWorkerTest {
         worker.sendDueEmails();
 
         verify(repository).scheduleRetry(eq(email), any(), contains("bad month"));
+        verifyNoInteractions(sender);
+    }
+
+    @Test
+    void emailThatIsNotNeededAnyMoreIsClosedWithoutSending() {
+        OutboxEmail email = email("TEST", 2);
+        claim(email);
+        when(renderer.render(any(), any())).thenReturn(Optional.empty());
+
+        worker.sendDueEmails();
+
+        verify(repository).markSkipped(email);
+        verify(repository, never()).markSent(any(), any());
+        verify(repository, never()).scheduleRetry(any(), any(), any());
         verifyNoInteractions(sender);
     }
 

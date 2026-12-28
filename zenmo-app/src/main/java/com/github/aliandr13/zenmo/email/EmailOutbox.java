@@ -2,6 +2,8 @@ package com.github.aliandr13.zenmo.email;
 
 import com.github.aliandr13.zenmo.utils.UuidUtils;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -42,5 +44,18 @@ public class EmailOutbox {
         if (!added) {
             log.info("{} email {} was already queued", type, dedupeKey);
         }
+    }
+
+    /**
+     * Tells how long to wait when {@code max} emails of a type were already queued within the last {@code window};
+     * zero when another one is allowed. Counted in the DB, so it holds across restarts and API instances. Parallel
+     * requests can exceed it slightly.
+     */
+    public Duration waitForLimit(EmailType type, int max, Duration window) {
+        Instant now = clock.instant();
+        return repository.findNthNewestCreatedAt(type, max)
+                .map(createdAt -> Duration.between(now, createdAt.plus(window)))
+                .filter(Duration::isPositive)
+                .orElse(Duration.ZERO);
     }
 }

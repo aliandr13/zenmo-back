@@ -1,6 +1,7 @@
 package com.github.aliandr13.zenmo.email;
 
 import com.github.aliandr13.zenmo.user.AppUser;
+import com.github.aliandr13.zenmo.user.AppUserJdbcRepository;
 import com.github.aliandr13.zenmo.utils.CollectionUtils;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -25,6 +26,8 @@ public class EmailOutboxJdbcRepository implements EmailOutboxRepository {
             VALUES (?, ?, ?, ?::jsonb, ?, ?, ?)
             ON CONFLICT (dedupe_key) DO NOTHING
             """;
+    private static final String NTH_NEWEST_CREATED_AT =
+            "SELECT created_at FROM email_outbox WHERE type = ? ORDER BY created_at DESC OFFSET ? LIMIT 1";
     private static final String CLAIM_NEXT =
             """
             UPDATE email_outbox e SET attempts = e.attempts + 1, next_attempt_at = ?
@@ -36,10 +39,16 @@ public class EmailOutboxJdbcRepository implements EmailOutboxRepository {
                           LIMIT 1
                           FOR UPDATE SKIP LOCKED)
             RETURNING e.id, e.type, e.params, e.attempts,
-                      e.user_id, u.email, u.password_hash, u.created_at AS user_created_at
+                      e.user_id, u.email, u.password_hash, u.created_at AS user_created_at,
+                      u.email_verified_at, u.time_zone
             """;
     private static final String MARK_SENT =
             "UPDATE email_outbox SET status = 'SENT', sent_at = ?, last_error = NULL WHERE id = ?";
+    private static final String MARK_SKIPPED =
+            """
+            UPDATE email_outbox SET status = 'SKIPPED', last_error = NULL
+            WHERE id = ? AND attempts = ? AND status = 'PENDING'
+            """;
     private static final String SCHEDULE_RETRY =
             """
             UPDATE email_outbox SET next_attempt_at = ?, last_error = ?
@@ -70,6 +79,13 @@ public class EmailOutboxJdbcRepository implements EmailOutboxRepository {
     }
 
     @Override
+    public Optional<Instant> findNthNewestCreatedAt(EmailType type, int n) {
+        List<Instant> list = jdbc.query(NTH_NEWEST_CREATED_AT,
+                (rs, rowNum) -> rs.getTimestamp("created_at").toInstant(), type.name(), n - 1);
+        return CollectionUtils.optionalFirst(list);
+    }
+
+    @Override
     public Optional<OutboxEmail> claimNext(Instant now, Instant leaseUntil, int maxAttempts) {
         List<OutboxEmail> list = jdbc.query(CLAIM_NEXT, ROW_MAPPER,
                 Timestamp.from(leaseUntil), Timestamp.from(now), maxAttempts);
@@ -79,6 +95,11 @@ public class EmailOutboxJdbcRepository implements EmailOutboxRepository {
     @Override
     public void markSent(UUID id, Instant sentAt) {
         jdbc.update(MARK_SENT, Timestamp.from(sentAt), id);
+    }
+
+    @Override
+    public void markSkipped(OutboxEmail email) {
+        jdbc.update(MARK_SKIPPED, email.id(), email.attempts());
     }
 
     @Override
@@ -107,7 +128,9 @@ public class EmailOutboxJdbcRepository implements EmailOutboxRepository {
                     rs.getObject("user_id", UUID.class),
                     rs.getString("email"),
                     rs.getString("password_hash"),
-                    rs.getTimestamp("user_created_at").toInstant()),
+                    rs.getTimestamp("user_created_at").toInstant(),
+                    AppUserJdbcRepository.toInstant(rs.getTimestamp("email_verified_at")),
+                    rs.getString("time_zone")),
             rs.getString("type"),
             rs.getString("params"),
             rs.getInt("attempts"));

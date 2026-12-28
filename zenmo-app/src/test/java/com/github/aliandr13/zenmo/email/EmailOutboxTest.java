@@ -5,14 +5,17 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 class EmailOutboxTest {
 
@@ -34,6 +37,22 @@ class EmailOutboxTest {
         outbox(false).enqueue(USER_ID, EmailType.TEST, Map.of(), null);
 
         verifyNoInteractions(repository);
+    }
+
+    @Test
+    void waitsUntilTheOldestCountedEmailLeavesTheWindow() {
+        when(repository.findNthNewestCreatedAt(EmailType.TEST, 50))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(NOW.minus(Duration.ofHours(24))))
+                .thenReturn(Optional.of(NOW.minus(Duration.ofHours(23))));
+
+        assertThat(waitForLimit()).as("fewer emails").isZero();
+        assertThat(waitForLimit()).as("just left the window").isZero();
+        assertThat(waitForLimit()).isEqualTo(Duration.ofHours(1));
+    }
+
+    private Duration waitForLimit() {
+        return outbox(true).waitForLimit(EmailType.TEST, 50, Duration.ofDays(1));
     }
 
     private EmailOutbox outbox(boolean enabled) {

@@ -5,6 +5,7 @@ import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.Optional;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -39,22 +40,29 @@ public final class RequestZoneClock extends Clock {
 
     @Override
     public ZoneId getZone() {
+        return requestZone().orElse(defaultZone);
+    }
+
+    /**
+     * The zone the current request names; empty without a request or with a missing or invalid header.
+     */
+    public static Optional<ZoneId> requestZone() {
         RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
         if (!(attributes instanceof ServletRequestAttributes servlet)) {
-            return defaultZone;
+            return Optional.empty();
         }
         return parse(servlet.getRequest());
     }
 
-    private ZoneId parse(HttpServletRequest request) {
+    private static Optional<ZoneId> parse(HttpServletRequest request) {
         String zone = request.getHeader(HEADER);
         if (zone == null || zone.isBlank()) {
-            return defaultZone;
+            return Optional.empty();
         }
         try {
-            return ZoneId.of(zone.trim());
+            return Optional.of(ZoneId.of(zone.trim()));
         } catch (DateTimeException e) {
-            return defaultZone;
+            return Optional.empty();
         }
     }
 

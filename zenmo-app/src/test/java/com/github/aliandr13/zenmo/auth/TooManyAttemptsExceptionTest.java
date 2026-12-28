@@ -14,7 +14,10 @@ class TooManyAttemptsExceptionTest {
         "PT1.001S, 2, 2 seconds",
         "PT60S, 60, 60 seconds",
         "PT61S, 61, 2 minutes",
-        "PT15M, 900, 15 minutes"
+        "PT15M, 900, 15 minutes",
+        "PT1H, 3600, 60 minutes",
+        "PT1H1S, 3601, 2 hours",
+        "PT24H, 86400, 24 hours"
     })
     void roundsUp(Duration retryAfter, long seconds, String text) {
         TooManyAttemptsException ex = new TooManyAttemptsException(retryAfter);

@@ -2,6 +2,7 @@ package com.github.aliandr13.zenmo.email;
 
 import com.github.aliandr13.zenmo.user.AppUser;
 import java.util.Map;
+import java.util.Optional;
 import org.springframework.stereotype.Component;
 
 /**
@@ -18,7 +19,7 @@ public class TestEmailRenderer implements EmailRenderer {
     }
 
     @Override
-    public EmailContent render(AppUser user, Map<String, String> params) {
-        return new EmailContent("Zenmo test email", TEXT, "<p>" + TEXT + "</p>");
+    public Optional<EmailContent> render(AppUser user, Map<String, String> params) {
+        return Optional.of(new EmailContent("Zenmo test email", TEXT, "<p>" + TEXT + "</p>"));
     }
 }

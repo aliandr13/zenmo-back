@@ -18,4 +18,8 @@ public class AppUser {
     private String email;
     private String passwordHash;
     private Instant createdAt;
+    /** When the user confirmed the email address; null = not confirmed. */
+    private Instant emailVerifiedAt;
+    /** IANA time zone; null = unknown, use the API's default. */
+    private String timeZone;
 }

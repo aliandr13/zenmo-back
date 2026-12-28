@@ -232,6 +232,15 @@ class MigrationsIT {
         }
     }
 
+    @Test
+    void verificationTokenHashIsUnique() throws SQLException {
+        String insert = "INSERT INTO email_verification_token (user_id, token_hash, expires_at) VALUES ('"
+                + TEST_USER + "', 'hash', now())";
+        execute(insert);
+
+        assertSqlState("23505", () -> execute(insert));
+    }
+
     private static void execute(String sql) throws SQLException {
         try (Connection c = connect(); Statement st = c.createStatement()) {
             st.executeUpdate(sql);

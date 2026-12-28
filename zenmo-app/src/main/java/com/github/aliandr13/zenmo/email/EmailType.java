@@ -6,5 +6,8 @@ package com.github.aliandr13.zenmo.email;
 public enum EmailType {
 
     /** Checks that email delivery works; queued by hand with an SQL insert (see the README). */
-    TEST
+    TEST,
+
+    /** Link that confirms the user's email address. */
+    VERIFY_EMAIL
 }

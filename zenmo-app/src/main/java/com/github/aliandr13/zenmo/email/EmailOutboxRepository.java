@@ -19,6 +19,11 @@ public interface EmailOutboxRepository {
     boolean insert(UUID id, UUID userId, EmailType type, String params, String dedupeKey, Instant now);
 
     /**
+     * Finds when the {@code n}th newest email of a type was queued (1 = the newest), in any status.
+     */
+    Optional<Instant> findNthNewestCreatedAt(EmailType type, int n);
+
+    /**
      * Takes the longest-due email that has attempts left: counts the attempt and moves the next one to
      * {@code leaseUntil}, so nobody else takes it meanwhile. The recipient is read in the same statement. Rows another
      * worker is claiming are skipped.
@@ -29,6 +34,11 @@ public interface EmailOutboxRepository {
      * Marks an email as sent.
      */
     void markSent(UUID id, Instant sentAt);
+
+    /**
+     * Closes an email that isn't needed any more. Does nothing if the email was claimed again since.
+     */
+    void markSkipped(OutboxEmail email);
 
     /**
      * Schedules the next attempt after a failure. Does nothing if the email was claimed again since.
