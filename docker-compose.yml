@@ -1,16 +1,18 @@
 # Full stack: Postgres → Flyway migrate → API (internal) → UI (Caddy on :80, optional :443).
 # From this directory:
 #   docker compose up
-# App: http://localhost:${HTTP_PORT:-80} — Caddy serves the SPA and proxies /api to the API container.
-# Production HTTPS: mount ../zenmo-ui/caddy/Caddyfile.production on the ui service as /etc/caddy/Caddyfile
-# and set CADDY_ACME_EMAIL; publish HTTPS_PORT (default 443). Caddy data (certs) persists in volume caddy_data.
+# Caddy serves the SPA, proxies /api to the API container and answers /health with the API's health (API + DB).
+# Production HTTPS: the ui image's own Caddyfile serves https://zenmo.fyi; set CADDY_ACME_EMAIL (required) and
+# publish HTTPS_PORT (default 443). Caddy data (certs) persists in volume caddy_data.
+# Local, plain HTTP on http://localhost:${HTTP_PORT:-80}: mount ../zenmo-ui/caddy/Caddyfile.dev on the ui service as
+# /etc/caddy/Caddyfile (see ui.volumes below).
 # Build-time UI API base: VITE_API_URL=relative (default) for same-origin /api; override for split-host builds.
 #
 # API: defaults to Spring prod profile. Set ZENMO_JWT_SECRET (required), e.g.:
 #   ZENMO_JWT_SECRET="$(openssl rand -base64 48)" docker compose up
 # The API is not published on the host; reach it only via the UI proxy or `docker compose exec api …`.
 # API file logs: host dir `API_LOGS_PATH` (default ./logs/api) → container /app/logs. Override: API_LOGS_PATH=/var/log/zenmo docker compose up -d
-# API JVM: JAVA_TOOL_OPTIONS mirrors zenmo-back/start-app.sh (JAVA_OPTS + SPRING_OPTS).
+# API JVM: JAVA_TOOL_OPTIONS is based on zenmo-back/start-app.sh, but without lazy initialization (#62).
 # Image versions: ZENMO_BACK_VERSION (API + migrate) and ZENMO_UI_VERSION pin a release, e.g. 0.0.21 (default latest =
 # the newest release). Roll back by setting the older one and running `docker compose up -d` (migrations stay applied).
 
@@ -73,7 +75,6 @@ services:
         -XX:+ExitOnOutOfMemoryError
         -Djava.security.egd=file:/dev/./urandom
         -Dspring.main.banner-mode=off
-        -Dspring.main.lazy-initialization=true
         -Dserver.jetty.threads.max=20
         -Dserver.jetty.threads.min=10
         -Dserver.jetty.max-connections=300
@@ -87,6 +88,8 @@ services:
       ZENMO_REFRESHCOOKIE_SECURE: ${ZENMO_REFRESHCOOKIE_SECURE:-true}
       # false = nobody can sign up (register your own account first)
       ZENMO_REGISTRATION_ENABLED: ${ZENMO_REGISTRATION_ENABLED:-true}
+      # Origins that may call the API from a browser, comma-separated
+      ZENMO_CORS_ALLOWED_ORIGINS: ${ZENMO_CORS_ALLOWED_ORIGINS:-https://zenmo.fyi}
       # Zone for "today" (statement status) when a client sends no X-Time-Zone header, e.g. America/New_York
       ZENMO_DEFAULT_TIME_ZONE: ${ZENMO_DEFAULT_TIME_ZONE:-}
     volumes:
@@ -113,7 +116,8 @@ services:
     image: ghcr.io/aliandr13/zenmo-ui:${ZENMO_UI_VERSION:-latest}
     restart: unless-stopped
     environment:
-      CADDY_ACME_EMAIL: ${CADDY_ACME_EMAIL}
+      # Let's Encrypt contact; Caddy doesn't start with an empty one. Any address will do with Caddyfile.dev
+      CADDY_ACME_EMAIL: ${CADDY_ACME_EMAIL:?ACME email must be set}
     depends_on:
       api:
         condition: service_healthy
@@ -121,7 +125,7 @@ services:
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"
     volumes:
-      # For HTTPS on zenmo.fyi, add: ../zenmo-ui/caddy/Caddyfile.production:/etc/caddy/Caddyfile:ro
+      # For plain HTTP on localhost, add: ../zenmo-ui/caddy/Caddyfile.dev:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
     networks:
       - internal

@@ -81,7 +81,7 @@ to `dev`.
 |-------------------------------|----------------------------------------------------------------------------|
 | `application.properties`      | Shared settings (port, Jetty, JWT TTLs, Actuator)                          |
 | `application-dev.properties`  | Local PostgreSQL (`zenmodb` / `zenmo` / `zenmo-pass`), dev JWT secret      |
-| `application-prod.properties` | Health-only Actuator, logs to `/app/logs`; secrets come from env variables |
+| `application-prod.properties` | Health-only Actuator, no lazy init, CORS only for the site, logs to `/app/logs`; secrets come from env variables |
 
 Key properties:
 
@@ -102,9 +102,11 @@ Key properties:
 | `zenmo.auth-limits.logins-per-ip` / `…-window` | `10` / `1m`      | Login attempts per client IP        |
 | `zenmo.auth-limits.failed-logins-per-email` / `…-window` | `5` / `15m` | Wrong passwords per email, from any IP |
 | `zenmo.auth-limits.registrations-per-ip` / `…-window` | `5` / `1h` | Registration attempts per client IP |
+| `zenmo.cors.allowed-origins`    | localhost and 127.0.0.1, ports 5173 and 3000 (prod: `https://zenmo.fyi`) | Origins that may call the API from a browser, comma-separated; env `ZENMO_CORS_ALLOWED_ORIGINS` |
 | `zenmo.default-time-zone`       | `${ZENMO_DEFAULT_TIME_ZONE:}`   | Zone for "today" when a request has no `X-Time-Zone` header (empty = the server's zone, UTC in Docker) |
 
-CORS allows `http://localhost:5173`, `http://localhost:3000`, and `https://zenmo.fyi`.
+In `prod` all beans are created at startup (`spring.main.lazy-initialization=false`), so a broken config stops the app
+instead of failing the first request; other profiles start lazily.
 
 ### 4. Run
 
@@ -174,6 +176,56 @@ docker compose up -d --wait postgres
 docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" --exit-on-error -d "$POSTGRES_DB"' < zenmodb.dump
 docker compose up -d
 ```
+
+### 8. Deploy with Docker Compose
+
+`docker-compose.yml` runs PostgreSQL, the migrations, the API (`prod` profile) and the web UI (Caddy, HTTPS for
+`zenmo.fyi`). The server needs Docker, this file, `postgres-conf/`, DNS for `zenmo.fyi` pointing to it, and open ports
+80 and 443. Put the settings in a `.env` file next to `docker-compose.yml` (git-ignored; never commit it):
+
+```bash
+# Required
+POSTGRES_USER=zenmo
+POSTGRES_PASSWORD=change-me
+POSTGRES_DB=zenmodb
+POSTGRES_PORT=5432
+ZENMO_JWT_SECRET=change-me
+CADDY_ACME_EMAIL=you@domain.tld
+```
+
+- `POSTGRES_PASSWORD`: choose it before the first start; PostgreSQL reads it only when it creates its data volume.
+- `POSTGRES_PORT`: the port inside the Compose network, so keep `5432`.
+- `ZENMO_JWT_SECRET`: at least 32 bytes, or the API doesn't start; generate it with `openssl rand -base64 48`.
+- `CADDY_ACME_EMAIL`: Let's Encrypt contact. Any address will do for local plain HTTP.
+
+Optional:
+
+| Variable                                 | Default             | Description                                             |
+|------------------------------------------|---------------------|---------------------------------------------------------|
+| `ZENMO_BACK_VERSION`, `ZENMO_UI_VERSION` | `latest`            | Image versions (API + migrate, web UI), e.g. `0.0.31`   |
+| `ZENMO_REGISTRATION_ENABLED`             | `true`              | `false` turns sign-up off; register your account first  |
+| `ZENMO_CORS_ALLOWED_ORIGINS`             | `https://zenmo.fyi` | Origins that may call the API from a browser            |
+| `ZENMO_DEFAULT_TIME_ZONE`                | empty (UTC)         | Zone for "today" when a client sends none               |
+| `ZENMO_REFRESHCOOKIE_SECURE`             | `true`              | `false` only for plain HTTP on a host other than localhost |
+| `HTTP_PORT`, `HTTPS_PORT`                | `80`, `443`         | Published ports                                         |
+| `API_LOGS_PATH`                          | `./logs/api`        | Host directory for the API's log files                  |
+
+The API runs as user id 10001, so on Linux create its log directory once and give it to that user:
+
+```bash
+mkdir -p logs/api && sudo chown 10001:10001 logs/api
+```
+
+Start or upgrade, then check it:
+
+```bash
+docker compose pull
+docker compose up -d
+curl https://zenmo.fyi/health   # {"status":"UP"}; 503 = database down, 502 = API down
+```
+
+With the database down the `503` takes about 5 s, so give an uptime monitor a longer timeout (e.g. 10 s). For local plain
+HTTP, mount `Caddyfile.dev` as described in the `zenmo-ui` README.
 
 ## API overview
 
@@ -425,7 +477,8 @@ loan is changed through its loan payment (`409` here).
 
 ### Actuator
 
-`/actuator/health` (public). `/actuator/info` is also exposed outside the `prod` profile.
+`/actuator/health` (public; `503` when the DB is unreachable). `/actuator/info` is also exposed outside the `prod`
+profile. In production Caddy publishes only the health check, as `https://zenmo.fyi/health` → `{"status":"UP"}`.
 
 ## Project structure
 

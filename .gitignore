@@ -34,3 +34,6 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Secrets for docker-compose.yml ###
+.env
