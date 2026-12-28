@@ -144,7 +144,8 @@ CI (`.github/workflows/maven.yml`) builds and tests every pull request and every
 or created with a GitHub Release, whose target must be `main`: otherwise the Release is left without images). The tag
 must equal `<revision>` in `pom.xml`. The images get the tags `X.Y.Z` and `latest` (`latest` only for the highest tag,
 so rebuilding an older release doesn't move it back), and the workflow creates the GitHub Release with generated notes
-if it doesn't exist yet. To release, after the version bump is merged:
+if it doesn't exist yet. Two parallel jobs check the code: `build` (everything except PIT) and `mutation-tests` (PIT);
+images are published only when both pass. To release, after the version bump is merged:
 
 ```bash
 git checkout main && git pull
