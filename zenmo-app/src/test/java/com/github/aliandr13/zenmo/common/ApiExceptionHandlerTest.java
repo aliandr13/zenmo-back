@@ -1,9 +1,12 @@
 package com.github.aliandr13.zenmo.common;
 
 import com.github.aliandr13.zenmo.auth.InvalidRefreshTokenException;
+import com.github.aliandr13.zenmo.auth.RegistrationClosedException;
+import com.github.aliandr13.zenmo.auth.TooManyAttemptsException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -16,6 +19,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.dao.QueryTimeoutException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -386,6 +390,31 @@ class ApiExceptionHandlerTest {
         assertThat(body.status()).isEqualTo(HttpStatus.BAD_REQUEST.value());
         assertThat(body.path()).isEqualTo("/api/categories");
         assertThat(body.message()).isEqualTo("Invalid data");
+    }
+
+    @Test
+    void handleRegistrationClosedReturns403WithMessage() {
+        HttpServletRequest request = mock(HttpServletRequest.class);
+
+        ResponseEntity<ApiError> response =
+                handler.handleRegistrationClosed(new RegistrationClosedException(), request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().message()).isEqualTo("Registration is closed");
+    }
+
+    @Test
+    void handleTooManyAttemptsReturns429WithRetryAfter() {
+        HttpServletRequest request = mock(HttpServletRequest.class);
+
+        ResponseEntity<ApiError> response =
+                handler.handleTooManyAttempts(new TooManyAttemptsException(Duration.ofSeconds(90)), request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        assertThat(response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("90");
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().message()).isEqualTo("Too many attempts. Please try again in 2 minutes.");
     }
 
     @Test

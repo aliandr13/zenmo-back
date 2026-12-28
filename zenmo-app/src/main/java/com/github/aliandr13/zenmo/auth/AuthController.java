@@ -1,11 +1,13 @@
 package com.github.aliandr13.zenmo.auth;
 
+import com.github.aliandr13.zenmo.auth.dto.AuthConfigResponse;
 import com.github.aliandr13.zenmo.auth.dto.LoginRequest;
 import com.github.aliandr13.zenmo.auth.dto.RefreshRequest;
 import com.github.aliandr13.zenmo.auth.dto.RegisterRequest;
 import com.github.aliandr13.zenmo.auth.dto.TokensResponse;
 import com.github.aliandr13.zenmo.security.AuthFacade;
 import com.github.aliandr13.zenmo.security.CurrentUser;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
@@ -18,7 +20,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * REST controller for auth (register, login, refresh, logout, me).
+ * REST controller for auth (config, register, login, refresh, logout, me).
  *
  * <p>Tokens are returned in the JSON body (used by the iOS app). The refresh token is also set as an
  * HttpOnly cookie (used by the web UI, which never stores it in JavaScript-readable storage).
@@ -29,34 +31,49 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthService authService;
+    private final AuthGate authGate;
     private final AuthFacade authFacade;
     private final RefreshTokenCookies refreshCookies;
 
     /**
      * Constructor.
      */
-    public AuthController(AuthService authService, AuthFacade authFacade, RefreshTokenCookies refreshCookies) {
+    public AuthController(AuthService authService, AuthGate authGate, AuthFacade authFacade,
+                          RefreshTokenCookies refreshCookies) {
         this.authService = authService;
+        this.authGate = authGate;
         this.authFacade = authFacade;
         this.refreshCookies = refreshCookies;
     }
 
     /**
-     * Registers a new user and returns tokens.
+     * Returns the public settings, so the web UI knows at runtime whether to offer registration.
      */
-    @PostMapping("/register")
-    public ResponseEntity<TokensResponse> register(@Valid @RequestBody RegisterRequest request) {
-        log.info("Register request: {}", request.email());
-        return withRefreshCookie(authService.register(request));
+    @GetMapping("/config")
+    public ResponseEntity<AuthConfigResponse> config() {
+        return ResponseEntity.ok(new AuthConfigResponse(authGate.isRegistrationEnabled()));
     }
 
     /**
-     * Logs in and returns tokens.
+     * Registers a new user and returns tokens. 403 when registration is closed, 429 over the limit per client IP.
+     */
+    @PostMapping("/register")
+    public ResponseEntity<TokensResponse> register(
+            @Valid @RequestBody RegisterRequest request, HttpServletRequest httpRequest) {
+        log.info("Register request: {}", request.email());
+        return withRefreshCookie(
+                authGate.register(ClientIp.of(httpRequest), () -> authService.register(request)));
+    }
+
+    /**
+     * Logs in and returns tokens. 429 over the limit per client IP or of failed logins per email.
      */
     @PostMapping("/login")
-    public ResponseEntity<TokensResponse> login(@Valid @RequestBody LoginRequest request) {
+    public ResponseEntity<TokensResponse> login(
+            @Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
         log.info("login request: {}", request.email());
-        return withRefreshCookie(authService.login(request));
+        return withRefreshCookie(
+                authGate.login(request.email(), ClientIp.of(httpRequest), () -> authService.login(request)));
     }
 
     /**
