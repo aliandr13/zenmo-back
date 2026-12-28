@@ -51,7 +51,7 @@ class AuthControllerTest {
     private static AuthGate authGate(boolean registrationEnabled) {
         return new AuthGate(registrationEnabled, new AuthLimitsProperties(
                 10, Duration.ofMinutes(1), 5, Duration.ofMinutes(15), 5, Duration.ofHours(1), 1, Duration.ofMinutes(1),
-                3, Duration.ofHours(1)));
+                3, Duration.ofHours(1), 5, 10, 50));
     }
 
     @Test

@@ -25,7 +25,7 @@ class AuthGateTest {
     /** 4 logins a minute per IP, 2 failures in 15 minutes per email, 2 registrations an hour per IP. */
     private final AuthLimitsProperties limits = new AuthLimitsProperties(
             4, Duration.ofMinutes(1), 2, Duration.ofMinutes(15), 2, Duration.ofHours(1),
-            2, Duration.ofMinutes(1), 2, Duration.ofHours(1));
+            2, Duration.ofMinutes(1), 2, Duration.ofHours(1), 3, 4, 50);
     private final AuthGate gate = new AuthGate(true, limits, now::get);
 
     @Test
@@ -110,6 +110,48 @@ class AuthGateTest {
                 .isInstanceOf(TooManyAttemptsException.class);
         gate.sendVerificationEmail(UUID.randomUUID(), ip(1), sent::incrementAndGet);
         assertThat(sent).hasValue(3);
+    }
+
+    @Test
+    void limitsConfirmationLinksPerUserAndDay() {
+        UUID user = UUID.randomUUID();
+        AtomicInteger sent = new AtomicInteger();
+        gate.sendVerificationEmail(user, ip(1), sent::incrementAndGet);
+        gate.sendVerificationEmail(user, ip(2), sent::incrementAndGet);
+        now.addAndGet(Duration.ofHours(1).toNanos());
+        gate.sendVerificationEmail(user, ip(3), sent::incrementAndGet);
+
+        for (int i = 0; i < 3; i++) { // refused requests don't use up the hourly limit
+            assertThatThrownBy(() -> gate.sendVerificationEmail(user, ip(4), sent::incrementAndGet))
+                    .isInstanceOfSatisfying(TooManyAttemptsException.class,
+                            e -> assertThat(e.getRetryAfterSeconds()).isEqualTo(23 * 3600))
+                    .hasMessageEndingWith("in 23 hours.");
+        }
+
+        now.addAndGet(Duration.ofHours(23).toNanos());
+        gate.sendVerificationEmail(user, ip(4), sent::incrementAndGet);
+        assertThat(sent).hasValue(4);
+    }
+
+    @Test
+    void limitsConfirmationLinksPerIpAndDayAcrossUsers() {
+        AtomicInteger sent = new AtomicInteger();
+        assertThatThrownBy(() -> gate.sendVerificationEmail(UUID.randomUUID(), ip(1), () -> {
+            throw new ConflictException("off");
+        })).isInstanceOf(ConflictException.class);
+        for (int i = 0; i < 4; i++) {
+            gate.sendVerificationEmail(UUID.randomUUID(), ip(1), sent::incrementAndGet);
+        }
+        UUID user = UUID.randomUUID();
+
+        for (int i = 0; i < 4; i++) {
+            assertThatThrownBy(() -> gate.sendVerificationEmail(user, ip(1), sent::incrementAndGet))
+                    .isInstanceOfSatisfying(TooManyAttemptsException.class,
+                            e -> assertThat(e.getRetryAfterSeconds()).isEqualTo(24 * 3600));
+        }
+
+        gate.sendVerificationEmail(user, ip(2), sent::incrementAndGet); // the refused ones don't count for the user
+        assertThat(sent).hasValue(5);
     }
 
     @Test

@@ -17,6 +17,10 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param emailVerificationsPerIpWindow  window of {@code emailVerificationsPerIp}
  * @param verificationEmailsPerUser  confirmation links requested by one user
  * @param verificationEmailsPerUserWindow window of {@code verificationEmailsPerUser}
+ * @param verificationEmailsPerUserPerDay confirmation links requested by one user in 24 h
+ * @param verificationEmailsPerIpPerDay   confirmation links requested from one client IP in 24 h, by any user
+ * @param verificationEmailsPerDay        all confirmation emails in 24 h, including those of registrations; at least 1.
+ *                                        Keeps abuse from using up the mail provider's quota
  */
 @ConfigurationProperties(prefix = "zenmo.auth-limits")
 public record AuthLimitsProperties(
@@ -29,6 +33,9 @@ public record AuthLimitsProperties(
         @DefaultValue("10") int emailVerificationsPerIp,
         @DefaultValue("1m") Duration emailVerificationsPerIpWindow,
         @DefaultValue("3") int verificationEmailsPerUser,
-        @DefaultValue("1h") Duration verificationEmailsPerUserWindow
+        @DefaultValue("1h") Duration verificationEmailsPerUserWindow,
+        @DefaultValue("5") int verificationEmailsPerUserPerDay,
+        @DefaultValue("10") int verificationEmailsPerIpPerDay,
+        @DefaultValue("50") int verificationEmailsPerDay
 ) {
 }

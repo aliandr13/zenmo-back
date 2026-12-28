@@ -104,6 +104,9 @@ Key properties:
 | `zenmo.auth-limits.registrations-per-ip` / `…-window` | `5` / `1h` | Registration attempts per client IP |
 | `zenmo.auth-limits.email-verifications-per-ip` / `…-window` | `10` / `1m` | Confirmation links opened per client IP |
 | `zenmo.auth-limits.verification-emails-per-user` / `…-window` | `3` / `1h` | Confirmation links requested per user |
+| `zenmo.auth-limits.verification-emails-per-user-per-day` | `5` | Confirmation links requested per user in 24 h |
+| `zenmo.auth-limits.verification-emails-per-ip-per-day` | `10` | Confirmation links requested per client IP in 24 h |
+| `zenmo.auth-limits.verification-emails-per-day` | `50` | All confirmation emails in 24 h, registrations included; counted in the DB. Beyond it, users are registered without the email |
 | `zenmo.cors.allowed-origins`    | localhost and 127.0.0.1, ports 5173 and 3000 (prod: `https://zenmo.fyi`) | Origins that may call the API from a browser, comma-separated; env `ZENMO_CORS_ALLOWED_ORIGINS` |
 | `zenmo.default-time-zone`       | `${ZENMO_DEFAULT_TIME_ZONE:}`   | Zone for "today" when a request has no `X-Time-Zone` header (empty = the server's zone, UTC in Docker) |
 | `zenmo.mail.enabled`            | `${ZENMO_MAIL_ENABLED:false}` (dev: `true`) | `false` = emails are neither queued nor sent |
@@ -313,7 +316,7 @@ The time zone from `X-Time-Zone` is saved with the new user.
 | Method | Path                               | Description                                                         |
 |--------|------------------------------------|---------------------------------------------------------------------|
 | `GET`  | `/api/email-settings`              | `{ "email", "emailVerified", "emailEnabled" }`; `emailEnabled` = the API sends email |
-| `POST` | `/api/email-settings/verification` | Sends another confirmation link; 204, also without an email when already confirmed. 409 if email is turned off, 429 over the limit |
+| `POST` | `/api/email-settings/verification` | Sends another confirmation link; 204, also without an email when already confirmed. 409 if email is turned off, 429 over a limit (per user, per IP or all confirmation emails) |
 
 ### Accounts
 

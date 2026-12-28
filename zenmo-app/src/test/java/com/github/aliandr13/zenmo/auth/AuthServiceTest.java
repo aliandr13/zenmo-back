@@ -6,8 +6,6 @@ import com.github.aliandr13.zenmo.auth.dto.TokensResponse;
 import com.github.aliandr13.zenmo.common.ConflictException;
 import com.github.aliandr13.zenmo.common.NotFoundException;
 import com.github.aliandr13.zenmo.common.RequestZoneClock;
-import com.github.aliandr13.zenmo.email.EmailOutbox;
-import com.github.aliandr13.zenmo.email.EmailType;
 import com.github.aliandr13.zenmo.security.JwtProperties;
 import com.github.aliandr13.zenmo.security.JwtService;
 import com.github.aliandr13.zenmo.user.AppUser;
@@ -17,7 +15,6 @@ import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -66,7 +63,7 @@ class AuthServiceTest {
     private JwtProperties jwtProperties;
 
     @Mock
-    private EmailOutbox emailOutbox;
+    private EmailVerificationService verificationService;
 
     @InjectMocks
     private AuthService authService;
@@ -94,7 +91,7 @@ class AuthServiceTest {
         assertThat(created.getPasswordHash()).isEqualTo("encoded");
         assertThat(created.getEmailVerifiedAt()).isNull();
         assertThat(created.getTimeZone()).isNull();
-        verify(emailOutbox).enqueue(created.getId(), EmailType.VERIFY_EMAIL, Map.of(), null);
+        verify(verificationService).queueForNewUser(created.getId());
 
         // refresh token: 64 random bytes, base64url; only its SHA-256 hash is stored
         byte[] zeroBytes = new byte[64];
@@ -143,7 +140,7 @@ class AuthServiceTest {
                 .hasMessage("Email already registered")
                 .hasCauseInstanceOf(DuplicateKeyException.class);
 
-        verifyNoInteractions(jwtService, refreshTokens, emailOutbox);
+        verifyNoInteractions(jwtService, refreshTokens, verificationService);
     }
 
     @Test

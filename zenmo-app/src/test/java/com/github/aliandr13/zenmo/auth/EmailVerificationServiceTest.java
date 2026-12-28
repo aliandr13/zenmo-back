@@ -16,11 +16,14 @@ import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -63,6 +66,28 @@ class EmailVerificationServiceTest {
         service(true).sendVerificationEmail(USER_ID);
 
         verify(outbox).enqueue(USER_ID, EmailType.VERIFY_EMAIL, Map.of(), null);
+    }
+
+    @Test
+    void noLinkCanBeRequestedOverTheDailyLimit() {
+        givenUser(null);
+        when(outbox.waitForLimit(EmailType.VERIFY_EMAIL, 50, Duration.ofDays(1))).thenReturn(Duration.ofHours(2));
+
+        assertThatThrownBy(() -> service(true).sendVerificationEmail(USER_ID))
+                .isInstanceOfSatisfying(TooManyAttemptsException.class,
+                        e -> assertThat(e.getRetryAfterSeconds()).isEqualTo(7200));
+        verify(outbox, never()).enqueue(any(), any(), any(), any());
+    }
+
+    @Test
+    void newUserGetsALinkUnlessOverTheDailyLimit() {
+        service(true).queueForNewUser(USER_ID);
+        verify(outbox).enqueue(USER_ID, EmailType.VERIFY_EMAIL, Map.of(), null);
+
+        when(outbox.waitForLimit(EmailType.VERIFY_EMAIL, 50, Duration.ofDays(1))).thenReturn(Duration.ofHours(2));
+        UUID other = UUID.randomUUID();
+        service(true).queueForNewUser(other);
+        verify(outbox, never()).enqueue(eq(other), any(), any(), any());
     }
 
     @Test
@@ -119,9 +144,17 @@ class EmailVerificationServiceTest {
                 new AppUser(USER_ID, "user@example.com", "hash", NOW, verifiedAt, null)));
     }
 
+    @BeforeEach
+    void belowTheDailyLimit() {
+        when(outbox.waitForLimit(any(), anyInt(), any())).thenReturn(Duration.ZERO);
+    }
+
     private EmailVerificationService service(boolean emailEnabled) {
+        AuthLimitsProperties limits = new AuthLimitsProperties(
+                10, Duration.ofMinutes(1), 5, Duration.ofMinutes(15), 5, Duration.ofHours(1),
+                10, Duration.ofMinutes(1), 3, Duration.ofHours(1), 5, 10, 50);
         return new EmailVerificationService(users, tokens, outbox,
                 new EmailProperties(emailEnabled, "no-reply@example.com", Duration.ofSeconds(10)),
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                limits, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 }

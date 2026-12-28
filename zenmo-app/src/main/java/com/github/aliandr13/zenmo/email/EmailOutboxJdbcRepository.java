@@ -26,6 +26,8 @@ public class EmailOutboxJdbcRepository implements EmailOutboxRepository {
             VALUES (?, ?, ?, ?::jsonb, ?, ?, ?)
             ON CONFLICT (dedupe_key) DO NOTHING
             """;
+    private static final String NTH_NEWEST_CREATED_AT =
+            "SELECT created_at FROM email_outbox WHERE type = ? ORDER BY created_at DESC OFFSET ? LIMIT 1";
     private static final String CLAIM_NEXT =
             """
             UPDATE email_outbox e SET attempts = e.attempts + 1, next_attempt_at = ?
@@ -74,6 +76,13 @@ public class EmailOutboxJdbcRepository implements EmailOutboxRepository {
     public boolean insert(UUID id, UUID userId, EmailType type, String params, String dedupeKey, Instant now) {
         Timestamp timestamp = Timestamp.from(now);
         return jdbc.update(INSERT, id, userId, type.name(), params, dedupeKey, timestamp, timestamp) > 0;
+    }
+
+    @Override
+    public Optional<Instant> findNthNewestCreatedAt(EmailType type, int n) {
+        List<Instant> list = jdbc.query(NTH_NEWEST_CREATED_AT,
+                (rs, rowNum) -> rs.getTimestamp("created_at").toInstant(), type.name(), n - 1);
+        return CollectionUtils.optionalFirst(list);
     }
 
     @Override

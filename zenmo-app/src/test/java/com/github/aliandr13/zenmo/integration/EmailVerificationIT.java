@@ -173,6 +173,28 @@ class EmailVerificationIT {
     }
 
     @Test
+    void confirmationEmailsOfAllUsersAreLimitedPerDay() {
+        String accessToken = register();
+        // With the one from the registration: 50 in the last 24 h.
+        jdbc.update("INSERT INTO email_outbox (user_id, type, status, sent_at) "
+                + "SELECT ?, 'VERIFY_EMAIL', 'SENT', now() FROM generate_series(1, 49)", userId());
+
+        assertThat(resend(accessToken)).isEqualTo(429);
+        String other = "verify-other-" + UUID.randomUUID() + "@example.com";
+        try {
+            assertThat(status("/api/auth/register", new RegisterRequest(other, "password123"), null)).isEqualTo(200);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM email_outbox o JOIN app_user u ON u.id = o.user_id "
+                    + "WHERE u.email = ?", Integer.class, other)).as("registered without an email").isZero();
+        } finally {
+            jdbc.update("DELETE FROM app_user WHERE email = ?", other);
+        }
+
+        jdbc.update("UPDATE email_outbox SET created_at = now() - INTERVAL '25 hours' WHERE user_id = ? "
+                + "AND status = 'SENT'", userId());
+        assertThat(resend(accessToken)).isEqualTo(204);
+    }
+
+    @Test
     void emailSettingsNeedALogin() {
         assertThat(resend("invalid")).isEqualTo(401);
     }

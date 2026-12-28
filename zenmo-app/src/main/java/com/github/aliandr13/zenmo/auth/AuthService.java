@@ -6,8 +6,6 @@ import com.github.aliandr13.zenmo.auth.dto.TokensResponse;
 import com.github.aliandr13.zenmo.common.ConflictException;
 import com.github.aliandr13.zenmo.common.NotFoundException;
 import com.github.aliandr13.zenmo.common.RequestZoneClock;
-import com.github.aliandr13.zenmo.email.EmailOutbox;
-import com.github.aliandr13.zenmo.email.EmailType;
 import com.github.aliandr13.zenmo.security.JwtProperties;
 import com.github.aliandr13.zenmo.security.JwtService;
 import com.github.aliandr13.zenmo.user.AppUser;
@@ -16,7 +14,6 @@ import com.github.aliandr13.zenmo.utils.StringUtils;
 import com.github.aliandr13.zenmo.utils.TokenUtils;
 import java.time.Instant;
 import java.time.ZoneId;
-import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
@@ -42,7 +39,7 @@ public class AuthService {
     private final AuthenticationManager authenticationManager;
     private final JwtService jwtService;
     private final JwtProperties jwtProperties;
-    private final EmailOutbox emailOutbox;
+    private final EmailVerificationService verificationService;
 
     /**
      * Registers a new user, queues the email with the confirmation link and returns tokens. The user can use the app
@@ -58,7 +55,7 @@ public class AuthService {
         } catch (DuplicateKeyException e) {
             throw new ConflictException("Email already registered", e);
         }
-        emailOutbox.enqueue(user.getId(), EmailType.VERIFY_EMAIL, Map.of(), null);
+        verificationService.queueForNewUser(user.getId());
 
         return issueTokens(user);
     }
