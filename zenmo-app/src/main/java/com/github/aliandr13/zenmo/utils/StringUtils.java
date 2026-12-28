@@ -1,5 +1,6 @@
 package com.github.aliandr13.zenmo.utils;
 
+import java.util.Locale;
 import lombok.experimental.UtilityClass;
 
 /**
@@ -36,6 +37,16 @@ public class StringUtils {
      */
     public static String trimToNull(String source) {
         return source == null || source.isBlank() ? null : source.trim();
+    }
+
+    /**
+     * Null-safe trim and conversion to upper case, independent of the default locale.
+     *
+     * @param source string to convert, can be null.
+     * @return trimmed upper case string, or null if source is null.
+     */
+    public static String trimToUpperCase(String source) {
+        return source == null ? null : source.trim().toUpperCase(Locale.ROOT);
     }
 
     /**

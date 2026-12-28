@@ -25,6 +25,12 @@ class StringUtilsTest {
     }
 
     @Test
+    void trimToUpperCaseKeepsNull() {
+        assertThat(StringUtils.trimToUpperCase(null)).isNull();
+        assertThat(StringUtils.trimToUpperCase(" uSd ")).isEqualTo("USD");
+    }
+
+    @Test
     void normalizeTrimsAndLowercases() {
         assertThat(StringUtils.normalize(null)).isEmpty();
         assertThat(StringUtils.normalize("  User@Example.COM ")).isEqualTo("user@example.com");

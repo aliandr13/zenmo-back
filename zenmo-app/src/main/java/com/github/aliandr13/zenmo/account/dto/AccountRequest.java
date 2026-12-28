@@ -1,6 +1,7 @@
 package com.github.aliandr13.zenmo.account.dto;
 
 import com.github.aliandr13.zenmo.account.AccountType;
+import com.github.aliandr13.zenmo.utils.StringUtils;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -42,6 +43,13 @@ public record AccountRequest(
 
     /** Validation message for amounts stored as {@code NUMERIC(19, 2)}. */
     public static final String MONEY_MESSAGE = "must have at most 2 decimal places";
+
+    /**
+     * Trims the currency and converts it to upper case (before validation), so it is always stored in capitals.
+     */
+    public AccountRequest {
+        currency = StringUtils.trimToUpperCase(currency);
+    }
 
     /**
      * An account that is not a loan (no loan fields).

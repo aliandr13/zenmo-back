@@ -15,6 +15,7 @@ import com.github.aliandr13.zenmo.transaction.dto.TransactionResponse;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -467,6 +468,45 @@ class TransactionControllerIT {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    void currencyIsTrimmedAndStoredInCapitals() {
+        String token = loginAndGetToken();
+        RestClient client = IntegrationTestRestClient.create();
+        AccountResponse account = createAccount(token,
+                new AccountRequest("Main Checking", CHECKING, "USD", null, null, null, null));
+        // Raw JSON: the request records would already convert the currency here, in the test.
+        TransactionResponse created = client.post()
+                .uri(base() + "/api/transactions")
+                .contentType(MediaType.APPLICATION_JSON)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .body(Map.of("accountId", account.id(), "transactionDate", "2026-01-10", "amount", -5,
+                        "currency", " usd ", "status", "PENDING"))
+                .retrieve()
+                .body(TransactionResponse.class);
+        TransactionResponse stored = client.get()
+                .uri(base() + "/api/transactions/" + created.id())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .retrieve()
+                .body(TransactionResponse.class);
+        assertThat(stored.currency()).isEqualTo("USD");
+
+        client.put()
+                .uri(base() + "/api/transactions/" + created.id())
+                .contentType(MediaType.APPLICATION_JSON)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .body(Map.of("accountId", account.id(), "transactionDate", "2026-01-10", "amount", -6,
+                        "currency", "Usd ", "status", "PENDING"))
+                .retrieve()
+                .toBodilessEntity();
+        stored = client.get()
+                .uri(base() + "/api/transactions/" + created.id())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .retrieve()
+                .body(TransactionResponse.class);
+        assertThat(stored.currency()).isEqualTo("USD");
+        assertThat(stored.amount()).isEqualByComparingTo("-6");
     }
 
     private TransactionResponse updateTransaction(String token, UUID id, TransactionRequest request) {

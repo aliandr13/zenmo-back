@@ -1,6 +1,7 @@
 package com.github.aliandr13.zenmo.transaction.dto;
 
 import com.github.aliandr13.zenmo.transaction.TransactionStatus;
+import com.github.aliandr13.zenmo.utils.StringUtils;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -30,4 +31,11 @@ public record TransactionRequest(
         @NotNull TransactionStatus status,
         UUID billId
 ) {
+
+    /**
+     * Trims the currency and converts it to upper case (before validation), so it is always stored in capitals.
+     */
+    public TransactionRequest {
+        currency = StringUtils.trimToUpperCase(currency);
+    }
 }
