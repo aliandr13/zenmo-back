@@ -30,7 +30,8 @@ updates:
       interval: weekly
       day: monday
     ignore:
-      # Stay on Java 25 / Maven 3 (major moves are done by hand together with java.version)
+      # Stay on Java 25 / Maven 3 (major moves are done by hand together with java.version). Don't use a maven tag with
+      # a Java version (3.x-eclipse-temurin-25): Dependabot would bump the Java part too (aliandr13/zenmo#75)
       - dependency-name: eclipse-temurin
         update-types: ['version-update:semver-major']
       - dependency-name: maven

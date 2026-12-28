@@ -18,7 +18,14 @@
 # -----------------------------------------------------------------------------
 # Stage: build — Maven + Eclipse Temurin JDK 25 packages the shaded executable JAR.
 # -----------------------------------------------------------------------------
-FROM maven:3.10.2-eclipse-temurin-27 AS build
+# Maven and the JDK come from separate images: in a maven:3.x-eclipse-temurin-NN tag Dependabot also bumps the Java
+# version (aliandr13/zenmo#75). The JDK inside the maven image is not used.
+FROM maven:3.10 AS maven-dist
+
+FROM eclipse-temurin:25-jdk-jammy AS build
+
+COPY --from=maven-dist /usr/share/maven /usr/share/maven
+RUN ln -s /usr/share/maven/bin/mvn /usr/bin/mvn
 
 WORKDIR /build
 
