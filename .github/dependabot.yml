@@ -23,9 +23,9 @@ updates:
         patterns: ['*']
         update-types: [minor, patch]
 
-  # Dockerfile and Dockerfile.migrate
+  # The real Dockerfiles: the ones in the root are symlinks, which Dependabot doesn't find (aliandr13/zenmo#73)
   - package-ecosystem: docker
-    directory: /
+    directories: [/zenmo-app, /zenmo-migrate]
     schedule:
       interval: weekly
       day: monday

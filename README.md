@@ -488,10 +488,10 @@ profile. In production Caddy publishes only the health check, as `https://zenmo.
 
 ```
 zenmo-back/
-├── zenmo-app/        # Spring Boot API (Jetty)
-├── zenmo-migrate/    # Standalone Flyway migration JAR + SQL migrations
-├── Dockerfile        # API image
-└── Dockerfile.migrate
+├── zenmo-app/          # Spring Boot API (Jetty), Dockerfile of the API image
+├── zenmo-migrate/      # Standalone Flyway migration JAR + SQL migrations, Dockerfile of the migration image
+├── Dockerfile          # symlink to zenmo-app/Dockerfile
+└── Dockerfile.migrate  # symlink to zenmo-migrate/Dockerfile
 
 zenmo-app/src/main/java/com/github/aliandr13/zenmo/
 ├── ZenmoApplication.java
