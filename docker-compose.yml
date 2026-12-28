@@ -92,6 +92,12 @@ services:
       ZENMO_CORS_ALLOWED_ORIGINS: ${ZENMO_CORS_ALLOWED_ORIGINS:-https://zenmo.fyi}
       # Zone for "today" (statement status) when a client sends no X-Time-Zone header, e.g. America/New_York
       ZENMO_DEFAULT_TIME_ZONE: ${ZENMO_DEFAULT_TIME_ZONE:-}
+      # Email through Resend's SMTP; true needs ZENMO_MAIL_PASSWORD (the API key), or the API doesn't start
+      ZENMO_MAIL_ENABLED: ${ZENMO_MAIL_ENABLED:-false}
+      ZENMO_MAIL_HOST: ${ZENMO_MAIL_HOST:-smtp.resend.com}
+      ZENMO_MAIL_PORT: ${ZENMO_MAIL_PORT:-587}
+      ZENMO_MAIL_PASSWORD: ${ZENMO_MAIL_PASSWORD:-}
+      ZENMO_MAIL_FROM: ${ZENMO_MAIL_FROM:-Zenmo <no-reply@zenmo.fyi>}
     volumes:
       - ${API_LOGS_PATH:-./logs/api}:/app/logs
     depends_on:
