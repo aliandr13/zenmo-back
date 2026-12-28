@@ -81,7 +81,7 @@ to `dev`.
 |-------------------------------|----------------------------------------------------------------------------|
 | `application.properties`      | Shared settings (port, Jetty, JWT TTLs, Actuator)                          |
 | `application-dev.properties`  | Local PostgreSQL (`zenmodb` / `zenmo` / `zenmo-pass`), dev JWT secret      |
-| `application-prod.properties` | Health-only Actuator, logs to `/app/logs`; secrets come from env variables |
+| `application-prod.properties` | Health-only Actuator, no lazy init, CORS only for the site, logs to `/app/logs`; secrets come from env variables |
 
 Key properties:
 
@@ -102,9 +102,11 @@ Key properties:
 | `zenmo.auth-limits.logins-per-ip` / `…-window` | `10` / `1m`      | Login attempts per client IP        |
 | `zenmo.auth-limits.failed-logins-per-email` / `…-window` | `5` / `15m` | Wrong passwords per email, from any IP |
 | `zenmo.auth-limits.registrations-per-ip` / `…-window` | `5` / `1h` | Registration attempts per client IP |
+| `zenmo.cors.allowed-origins`    | localhost and 127.0.0.1, ports 5173 and 3000 (prod: `https://zenmo.fyi`) | Origins that may call the API from a browser, comma-separated; env `ZENMO_CORS_ALLOWED_ORIGINS` |
 | `zenmo.default-time-zone`       | `${ZENMO_DEFAULT_TIME_ZONE:}`   | Zone for "today" when a request has no `X-Time-Zone` header (empty = the server's zone, UTC in Docker) |
 
-CORS allows `http://localhost:5173`, `http://localhost:3000`, and `https://zenmo.fyi`.
+In `prod` all beans are created at startup (`spring.main.lazy-initialization=false`), so a broken config stops the app
+instead of failing the first request; other profiles start lazily.
 
 ### 4. Run
 
@@ -425,7 +427,8 @@ loan is changed through its loan payment (`409` here).
 
 ### Actuator
 
-`/actuator/health` (public). `/actuator/info` is also exposed outside the `prod` profile.
+`/actuator/health` (public; `503` when the DB is unreachable). `/actuator/info` is also exposed outside the `prod`
+profile. In production Caddy publishes only the health check, as `https://zenmo.fyi/health` → `{"status":"UP"}`.
 
 ## Project structure
 
