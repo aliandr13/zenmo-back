@@ -2,8 +2,8 @@
 # From this directory:
 #   docker compose up
 # Caddy serves the SPA, proxies /api to the API container and answers /health with the API's health (API + DB).
-# Production HTTPS: the ui image's own Caddyfile serves https://zenmo.fyi; set CADDY_ACME_EMAIL and publish HTTPS_PORT
-# (default 443). Caddy data (certs) persists in volume caddy_data.
+# Production HTTPS: the ui image's own Caddyfile serves https://zenmo.fyi; set CADDY_ACME_EMAIL (required) and
+# publish HTTPS_PORT (default 443). Caddy data (certs) persists in volume caddy_data.
 # Local, plain HTTP on http://localhost:${HTTP_PORT:-80}: mount ../zenmo-ui/caddy/Caddyfile.dev on the ui service as
 # /etc/caddy/Caddyfile (see ui.volumes below).
 # Build-time UI API base: VITE_API_URL=relative (default) for same-origin /api; override for split-host builds.
@@ -116,7 +116,8 @@ services:
     image: ghcr.io/aliandr13/zenmo-ui:${ZENMO_UI_VERSION:-latest}
     restart: unless-stopped
     environment:
-      CADDY_ACME_EMAIL: ${CADDY_ACME_EMAIL}
+      # Let's Encrypt contact; Caddy doesn't start with an empty one. Any address will do with Caddyfile.dev
+      CADDY_ACME_EMAIL: ${CADDY_ACME_EMAIL:?ACME email must be set}
     depends_on:
       api:
         condition: service_healthy
