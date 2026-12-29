@@ -606,6 +606,8 @@ sudo systemctl start zenmo-backup
 
 #### Restore
 
+If `docker` needs `sudo` on the server, run everything below in a root shell (`sudo -i`): `sudo diff <(…)` doesn't work.
+
 Get a dump out of the backups. `latest` can also be an ID from the list:
 
 ```bash
