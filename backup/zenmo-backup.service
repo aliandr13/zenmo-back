@@ -1,0 +1,17 @@
+[Unit]
+Description=Back up the Zenmo database to Backblaze B2
+Documentation=https://github.com/aliandr13/zenmo-back
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/zenmo-backup
+EnvironmentFile=/etc/zenmo-backup.env
+Environment=HOME=/root RESTIC_CACHE_DIR=/var/cache/zenmo-backup
+StateDirectory=zenmo-backup
+StateDirectoryMode=0700
+CacheDirectory=zenmo-backup
+CacheDirectoryMode=0700
+TimeoutStartSec=30min
+Nice=10

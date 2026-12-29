@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up the Zenmo database every night
+
+[Timer]
+OnCalendar=*-*-* 08:30:00 UTC
+# After downtime at that time, run at the next boot
+Persistent=true
+
+[Install]
+WantedBy=timers.target
