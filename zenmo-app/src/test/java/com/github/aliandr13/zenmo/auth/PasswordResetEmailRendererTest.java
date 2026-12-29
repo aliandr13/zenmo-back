@@ -23,7 +23,7 @@ class PasswordResetEmailRendererTest {
 
     private static final Instant NOW = Instant.parse("2027-01-10T12:00:00Z");
 
-    private final PasswordResetTokenRepository tokens = mock(PasswordResetTokenRepository.class);
+    private final EmailTokenRepository tokens = mock(EmailTokenRepository.class);
     private final AppUser user = new AppUser(UUID.randomUUID(), "user@example.com", "hash", NOW, null, null);
 
     @ParameterizedTest
@@ -39,7 +39,7 @@ class PasswordResetEmailRendererTest {
         assertThat(token).hasSize(43);
         assertThat(content.html()).contains("href=\"https://web.example.com/reset-password#token=" + token + "\"");
         ArgumentCaptor<String> hash = ArgumentCaptor.forClass(String.class);
-        verify(tokens).save(eq(user.getId()), hash.capture(), eq(NOW.plus(Duration.ofMinutes(30))), eq(NOW));
+        verify(tokens).save(eq(user.getId()), eq(EmailType.PASSWORD_RESET), hash.capture(), eq(NOW.plus(Duration.ofMinutes(30))), eq(NOW));
         assertThat(hash.getValue()).isEqualTo(TokenUtils.hash(token));
         verify(tokens).deleteExpired(user.getId(), NOW);
     }

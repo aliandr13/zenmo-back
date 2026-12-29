@@ -1,7 +1,7 @@
 package com.github.aliandr13.zenmo.integration;
 
 import com.github.aliandr13.zenmo.auth.PasswordResetService;
-import com.github.aliandr13.zenmo.auth.PasswordResetTokenRepository;
+import com.github.aliandr13.zenmo.auth.EmailTokenRepository;
 import com.github.aliandr13.zenmo.auth.dto.AuthConfigResponse;
 import com.github.aliandr13.zenmo.auth.dto.ForgotPasswordRequest;
 import com.github.aliandr13.zenmo.auth.dto.LoginRequest;
@@ -9,6 +9,8 @@ import com.github.aliandr13.zenmo.auth.dto.RefreshRequest;
 import com.github.aliandr13.zenmo.auth.dto.RegisterRequest;
 import com.github.aliandr13.zenmo.auth.dto.ResetPasswordRequest;
 import com.github.aliandr13.zenmo.auth.dto.TokensResponse;
+import com.github.aliandr13.zenmo.auth.dto.VerifyEmailRequest;
+import com.github.aliandr13.zenmo.email.EmailType;
 import com.github.aliandr13.zenmo.email.EmailWorker;
 import com.github.aliandr13.zenmo.support.MailpitTestcontainer;
 import com.github.aliandr13.zenmo.support.PostgresTestcontainer;
@@ -63,7 +65,7 @@ class PasswordResetIT {
     private PasswordResetService service;
 
     @Autowired
-    private PasswordResetTokenRepository tokens;
+    private EmailTokenRepository tokens;
 
     @Autowired
     private TransactionTemplate transaction;
@@ -109,7 +111,7 @@ class PasswordResetIT {
         assertThat(reset(token, "another-password")).as("used").isEqualTo(400);
         assertThat(jdbc.queryForObject("SELECT email_verified_at IS NOT NULL FROM app_user WHERE email = ?",
                 Boolean.class, email)).as("address confirmed").isTrue();
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM email_verification_token WHERE user_id = ?",
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM email_token WHERE user_id = ?",
                 Integer.class, userId())).isZero();
     }
 
@@ -142,6 +144,20 @@ class PasswordResetIT {
     }
 
     @Test
+    void linksOnlyWorkForTheirOwnPurpose() {
+        String resetToken = saveToken("reset");
+        String confirmation = "confirm" + email;
+        Instant now = Instant.now();
+        tokens.save(userId(), EmailType.VERIFY_EMAIL, TokenUtils.hash(confirmation), now.plusSeconds(60), now);
+
+        assertThat(reset(confirmation, NEW)).as("confirmation link").isEqualTo(400);
+        assertThat(verifyEmail(resetToken)).as("reset link").isEqualTo(400);
+
+        assertThat(verifyEmail(confirmation)).isEqualTo(204);
+        assertThat(reset(resetToken, NEW)).as("still valid after confirming").isEqualTo(204);
+    }
+
+    @Test
     void resetEmailsOfAllUsersAreLimitedPerDay() {
         jdbc.update("INSERT INTO email_outbox (user_id, type, status, sent_at) "
                 + "SELECT ?, 'PASSWORD_RESET', 'SENT', now() FROM generate_series(1, 40)", userId());
@@ -168,7 +184,7 @@ class PasswordResetIT {
     @Test
     void expiredAndUnknownTokensAreRejected() {
         Instant now = Instant.now();
-        tokens.save(userId(), TokenUtils.hash("expired-" + email), now.minusSeconds(1), now.minusSeconds(60));
+        tokens.save(userId(), EmailType.PASSWORD_RESET, TokenUtils.hash("expired-" + email), now.minusSeconds(1), now.minusSeconds(60));
 
         assertThat(reset("expired-" + email, NEW)).isEqualTo(400);
         assertThat(reset("unknown", NEW)).isEqualTo(400);
@@ -227,7 +243,7 @@ class PasswordResetIT {
     private String saveToken(String name) {
         String token = name + email;
         Instant now = Instant.now();
-        tokens.save(userId(), TokenUtils.hash(token), now.plusSeconds(60), now);
+        tokens.save(userId(), EmailType.PASSWORD_RESET, TokenUtils.hash(token), now.plusSeconds(60), now);
         return token;
     }
 
@@ -251,6 +267,10 @@ class PasswordResetIT {
 
     private int reset(String token, String password) {
         return status("/api/auth/reset-password", new ResetPasswordRequest(token, password));
+    }
+
+    private int verifyEmail(String token) {
+        return status("/api/auth/verify-email", new VerifyEmailRequest(token));
     }
 
     private int login(String password) {

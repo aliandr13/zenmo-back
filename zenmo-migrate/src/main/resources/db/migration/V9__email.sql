@@ -35,15 +35,19 @@ CREATE INDEX email_outbox_pending_idx ON email_outbox (next_attempt_at) WHERE st
 -- For the cascade when a user is deleted.
 CREATE INDEX email_outbox_user_id_idx ON email_outbox (user_id);
 
--- Links sent by email. A user can have several: every send creates one, and all of them are deleted once one is used.
-CREATE TABLE email_verification_token
+-- One-time links sent by email. A user can have several: every send creates one, and all of the type are deleted once
+-- one is used.
+CREATE TABLE email_token
 (
     id         UUID PRIMARY KEY     DEFAULT uuidv7(),
     user_id    UUID        NOT NULL REFERENCES app_user (id) ON DELETE CASCADE,
+    -- What the link does, as in email_outbox.type. Always check it: a confirmation link must not reset a password.
+    type       TEXT        NOT NULL,
     -- SHA-256 of the token; the token itself is only in the email.
     token_hash TEXT        NOT NULL UNIQUE,
     expires_at TIMESTAMPTZ NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT email_token_type_check CHECK (type IN ('VERIFY_EMAIL', 'PASSWORD_RESET'))
 );
 
-CREATE INDEX email_verification_token_user_id_idx ON email_verification_token (user_id);
+CREATE INDEX email_token_user_id_idx ON email_token (user_id);

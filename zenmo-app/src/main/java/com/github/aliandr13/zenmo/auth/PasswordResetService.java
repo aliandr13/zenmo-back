@@ -30,8 +30,7 @@ public class PasswordResetService {
     private static final String INVALID_LINK = "This link is invalid, expired or already used";
 
     private final AppUserRepository users;
-    private final PasswordResetTokenRepository tokens;
-    private final EmailVerificationTokenRepository verificationTokens;
+    private final EmailTokenRepository tokens;
     private final RefreshTokenRepository refreshTokens;
     private final PasswordEncoder passwordEncoder;
     private final EmailOutbox outbox;
@@ -80,13 +79,13 @@ public class PasswordResetService {
     public String reset(ResetPasswordRequest request) {
         String hash = TokenUtils.hash(request.token());
         Instant now = clock.instant();
-        UUID userId = tokens.findUserId(hash, now).orElseThrow(() -> new IllegalArgumentException(INVALID_LINK));
+        UUID userId = tokens.findUserId(EmailType.PASSWORD_RESET, hash, now)
+                .orElseThrow(() -> new IllegalArgumentException(INVALID_LINK));
         users.resetPassword(userId, passwordEncoder.encode(request.newPassword()), now);
         if (!tokens.delete(hash)) {
             throw new IllegalArgumentException(INVALID_LINK); // used by a parallel request meanwhile
         }
-        tokens.deleteByUserId(userId);
-        verificationTokens.deleteByUserId(userId);
+        tokens.deleteByUserId(userId); // of both types: the address is confirmed too
         refreshTokens.deleteByUserId(userId);
         log.info("Password of user {} reset", userId);
         return users.findById(userId).orElseThrow(() -> new NotFoundException("User not found")).getEmail();

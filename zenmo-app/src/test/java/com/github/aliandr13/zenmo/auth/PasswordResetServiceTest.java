@@ -39,8 +39,7 @@ class PasswordResetServiceTest {
     private static final ResetPasswordRequest REQUEST = new ResetPasswordRequest("token", "new-password");
 
     private final AppUserRepository users = mock(AppUserRepository.class);
-    private final PasswordResetTokenRepository tokens = mock(PasswordResetTokenRepository.class);
-    private final EmailVerificationTokenRepository verificationTokens = mock(EmailVerificationTokenRepository.class);
+    private final EmailTokenRepository tokens = mock(EmailTokenRepository.class);
     private final RefreshTokenRepository refreshTokens = mock(RefreshTokenRepository.class);
     private final PasswordEncoder passwordEncoder = mock(PasswordEncoder.class);
     private final EmailOutbox outbox = mock(EmailOutbox.class);
@@ -89,7 +88,7 @@ class PasswordResetServiceTest {
 
     @Test
     void setsThePasswordAndDeletesAllTokensOfTheUser() {
-        when(tokens.findUserId(HASH, NOW)).thenReturn(Optional.of(USER_ID));
+        when(tokens.findUserId(EmailType.PASSWORD_RESET, HASH, NOW)).thenReturn(Optional.of(USER_ID));
         when(tokens.delete(HASH)).thenReturn(true);
 
         assertThat(service(true).reset(REQUEST)).isEqualTo(EMAIL);
@@ -99,12 +98,11 @@ class PasswordResetServiceTest {
         order.verify(tokens).delete(HASH);
         order.verify(tokens).deleteByUserId(USER_ID);
         order.verify(refreshTokens).deleteByUserId(USER_ID);
-        verify(verificationTokens).deleteByUserId(USER_ID);
     }
 
     @Test
     void invalidTokenIsRejected() {
-        when(tokens.findUserId(HASH, NOW)).thenReturn(Optional.empty());
+        when(tokens.findUserId(EmailType.PASSWORD_RESET, HASH, NOW)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service(true).reset(REQUEST)).isInstanceOf(IllegalArgumentException.class);
         verifyNoInteractions(users, refreshTokens, passwordEncoder);
@@ -112,11 +110,11 @@ class PasswordResetServiceTest {
 
     @Test
     void tokenUsedByAParallelRequestIsRejected() {
-        when(tokens.findUserId(HASH, NOW)).thenReturn(Optional.of(USER_ID));
+        when(tokens.findUserId(EmailType.PASSWORD_RESET, HASH, NOW)).thenReturn(Optional.of(USER_ID));
         when(tokens.delete(HASH)).thenReturn(false);
 
         assertThatThrownBy(() -> service(true).reset(REQUEST)).isInstanceOf(IllegalArgumentException.class);
-        verifyNoInteractions(refreshTokens, verificationTokens);
+        verifyNoInteractions(refreshTokens);
     }
 
     private PasswordResetService service(boolean emailEnabled) {
@@ -124,7 +122,7 @@ class PasswordResetServiceTest {
                 10, Duration.ofMinutes(1), 5, Duration.ofMinutes(15), 5, Duration.ofHours(1),
                 10, Duration.ofMinutes(1), 3, Duration.ofHours(1), 5, 10, 50,
                 new PasswordResetLimits(10, Duration.ofMinutes(1), 3, Duration.ofHours(1), 5, 10, 40));
-        return new PasswordResetService(users, tokens, verificationTokens, refreshTokens, passwordEncoder, outbox,
+        return new PasswordResetService(users, tokens, refreshTokens, passwordEncoder, outbox,
                 new EmailProperties(emailEnabled, "no-reply@example.com", Duration.ofSeconds(10)),
                 limits, Clock.fixed(NOW, ZoneOffset.UTC));
     }

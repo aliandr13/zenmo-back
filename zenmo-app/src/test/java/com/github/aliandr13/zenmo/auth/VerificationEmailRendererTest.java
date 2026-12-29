@@ -24,7 +24,7 @@ class VerificationEmailRendererTest {
 
     private static final Instant NOW = Instant.parse("2027-01-10T12:00:00Z");
 
-    private final EmailVerificationTokenRepository tokens = mock(EmailVerificationTokenRepository.class);
+    private final EmailTokenRepository tokens = mock(EmailTokenRepository.class);
 
     @ParameterizedTest
     @ValueSource(strings = {"https://web.example.com", "https://web.example.com/"})
@@ -42,7 +42,7 @@ class VerificationEmailRendererTest {
         assertThat(token).hasSize(43);
         assertThat(content.html()).contains("href=\"https://web.example.com/confirm-email#token=" + token + "\"");
         ArgumentCaptor<String> hash = ArgumentCaptor.forClass(String.class);
-        verify(tokens).save(eq(user.getId()), hash.capture(), eq(NOW.plus(Duration.ofHours(24))), eq(NOW));
+        verify(tokens).save(eq(user.getId()), eq(EmailType.VERIFY_EMAIL), hash.capture(), eq(NOW.plus(Duration.ofHours(24))), eq(NOW));
         assertThat(hash.getValue()).isEqualTo(TokenUtils.hash(token));
         verify(tokens).deleteExpired(user.getId(), NOW);
     }

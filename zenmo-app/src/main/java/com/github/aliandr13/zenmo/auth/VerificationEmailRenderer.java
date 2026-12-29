@@ -23,7 +23,7 @@ public class VerificationEmailRenderer implements EmailRenderer {
     static final Duration TOKEN_TTL = Duration.ofHours(24);
     private static final int TOKEN_BYTES = 32;
 
-    private final EmailVerificationTokenRepository tokens;
+    private final EmailTokenRepository tokens;
     private final Clock clock;
     private final String webUrl;
 
@@ -32,7 +32,7 @@ public class VerificationEmailRenderer implements EmailRenderer {
      *
      * @param webUrl address of the web UI, e.g. {@code https://zenmo.fyi}
      */
-    public VerificationEmailRenderer(EmailVerificationTokenRepository tokens, Clock clock,
+    public VerificationEmailRenderer(EmailTokenRepository tokens, Clock clock,
                                      @Value("${zenmo.web-url}") String webUrl) {
         this.tokens = tokens;
         this.clock = clock;
@@ -52,7 +52,7 @@ public class VerificationEmailRenderer implements EmailRenderer {
         String token = TokenUtils.randomToken(TOKEN_BYTES);
         Instant now = clock.instant();
         tokens.deleteExpired(user.getId(), now);
-        tokens.save(user.getId(), TokenUtils.hash(token), now.plus(TOKEN_TTL), now);
+        tokens.save(user.getId(), EmailType.VERIFY_EMAIL, TokenUtils.hash(token), now.plus(TOKEN_TTL), now);
 
         // In the fragment, not the query: browsers don't send it to the server, so it can't end up in access logs.
         String link = webUrl + "/confirm-email#token=" + token;

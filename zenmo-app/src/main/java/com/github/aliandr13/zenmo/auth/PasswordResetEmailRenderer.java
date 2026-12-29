@@ -26,7 +26,7 @@ public class PasswordResetEmailRenderer implements EmailRenderer {
     private static final String REQUESTED_AT = "requestedAt";
     private static final int TOKEN_BYTES = 32;
 
-    private final PasswordResetTokenRepository tokens;
+    private final EmailTokenRepository tokens;
     private final Clock clock;
     private final String webUrl;
 
@@ -35,7 +35,7 @@ public class PasswordResetEmailRenderer implements EmailRenderer {
      *
      * @param webUrl address of the web UI, e.g. {@code https://zenmo.fyi}
      */
-    public PasswordResetEmailRenderer(PasswordResetTokenRepository tokens, Clock clock,
+    public PasswordResetEmailRenderer(EmailTokenRepository tokens, Clock clock,
                                       @Value("${zenmo.web-url}") String webUrl) {
         this.tokens = tokens;
         this.clock = clock;
@@ -62,7 +62,7 @@ public class PasswordResetEmailRenderer implements EmailRenderer {
         }
         String token = TokenUtils.randomToken(TOKEN_BYTES);
         tokens.deleteExpired(user.getId(), now);
-        tokens.save(user.getId(), TokenUtils.hash(token), now.plus(TOKEN_TTL), now);
+        tokens.save(user.getId(), EmailType.PASSWORD_RESET, TokenUtils.hash(token), now.plus(TOKEN_TTL), now);
 
         // In the fragment, not the query: browsers don't send it to the server, so it can't end up in access logs.
         String link = webUrl + "/reset-password#token=" + token;
