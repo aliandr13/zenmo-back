@@ -590,7 +590,7 @@ rule removes hidden files after 30 days. Somebody who takes over the server can'
 
    ```bash
    sudo bash -c 'set -a; . /etc/zenmo-backup.env; restic init'
-   sudo systemctl start zenmo-backup && journalctl -u zenmo-backup -n 50 --no-pager
+   sudo systemctl start zenmo-backup; sudo journalctl -u zenmo-backup -n 50 --no-pager
    sudo systemctl enable --now zenmo-backup.timer
    ```
 
