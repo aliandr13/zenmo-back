@@ -87,13 +87,11 @@ public class AuthService {
 
         AppUser user = users.findByIdForShare(stored.getUserId())
                 .orElseThrow(() -> new NotFoundException("User not found"));
-        // Read again now that the user is locked: a password reset may have deleted the token while this waited
-        if (refreshTokens.findByTokenHash(hash).isEmpty()) {
+        // Rotate the token: delete the old one and issue a new one. It is gone if a parallel refresh used it or a
+        // password reset deleted it while this waited for the lock.
+        if (!refreshTokens.delete(stored)) {
             throw new InvalidRefreshTokenException("Refresh token expired or revoked");
         }
-
-        // Rotate token: delete old and issue new
-        refreshTokens.delete(stored);
         return issueTokens(user);
     }
 

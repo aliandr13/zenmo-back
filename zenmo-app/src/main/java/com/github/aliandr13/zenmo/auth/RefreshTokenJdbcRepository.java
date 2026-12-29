@@ -49,8 +49,8 @@ public class RefreshTokenJdbcRepository implements RefreshTokenRepository {
     }
 
     @Override
-    public void delete(RefreshToken token) {
-        jdbc.update(DELETE_BY_ID, token.getId());
+    public boolean delete(RefreshToken token) {
+        return jdbc.update(DELETE_BY_ID, token.getId()) > 0;
     }
 
     @Override

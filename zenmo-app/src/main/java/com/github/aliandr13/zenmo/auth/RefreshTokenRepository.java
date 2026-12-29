@@ -26,8 +26,10 @@ public interface RefreshTokenRepository {
 
     /**
      * Deletes a refresh token.
+     *
+     * @return whether it still existed
      */
-    void delete(RefreshToken token);
+    boolean delete(RefreshToken token);
 
     /**
      * Deletes all refresh tokens of a user, which ends their sessions once the access tokens expire.

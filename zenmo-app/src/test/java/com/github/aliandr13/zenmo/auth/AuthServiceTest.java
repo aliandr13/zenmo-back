@@ -180,6 +180,7 @@ class AuthServiceTest {
         RefreshToken stored = new RefreshToken(UUID.randomUUID(), userId, "hash", Instant.now().plusSeconds(3600), null, Instant.now());
         given(refreshTokens.findByTokenHash(any(String.class))).willReturn(Optional.of(stored));
 
+        given(refreshTokens.delete(stored)).willReturn(true);
         given(jwtProperties.refreshTtlSeconds()).willReturn(3600L);
 
         AppUser user = new AppUser(userId, "user@example.com", "hashed", Instant.now(), null, null);
@@ -194,11 +195,12 @@ class AuthServiceTest {
     }
 
     @Test
-    void refreshThrowsWhenAPasswordResetDeletedTheTokenMeanwhile() {
+    void refreshThrowsWhenTheTokenWasUsedOrDeletedMeanwhile() {
         UUID userId = UUID.randomUUID();
         RefreshToken stored = new RefreshToken(UUID.randomUUID(), userId, "hash",
                 Instant.now().plusSeconds(3600), null, Instant.now());
-        given(refreshTokens.findByTokenHash(any(String.class))).willReturn(Optional.of(stored), Optional.empty());
+        given(refreshTokens.findByTokenHash(any(String.class))).willReturn(Optional.of(stored));
+        given(refreshTokens.delete(stored)).willReturn(false);
         given(users.findByIdForShare(userId)).willReturn(Optional.of(
                 new AppUser(userId, "user@example.com", "hashed", Instant.now(), null, null)));
 
