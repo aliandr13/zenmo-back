@@ -40,6 +40,13 @@ class EmailOutboxTest {
     }
 
     @Test
+    void skipsPendingEmailsAlsoWhileDisabled() {
+        outbox(false).skipPending(USER_ID, EmailType.TEST);
+
+        verify(repository).skipPending(USER_ID, EmailType.TEST);
+    }
+
+    @Test
     void waitsUntilTheOldestCountedEmailLeavesTheWindow() {
         when(repository.findNthNewestCreatedAt(EmailType.TEST, 50))
                 .thenReturn(Optional.empty())

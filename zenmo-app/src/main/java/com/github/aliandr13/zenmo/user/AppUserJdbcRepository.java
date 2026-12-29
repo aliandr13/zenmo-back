@@ -20,6 +20,7 @@ public class AppUserJdbcRepository implements AppUserRepository {
 
     private static final String GET_BY_EMAIL = "SELECT * FROM app_user WHERE email = ?";
     private static final String GET_BY_ID = "SELECT * FROM app_user WHERE id = ?";
+    private static final String FOR_SHARE = " FOR SHARE";
     private static final String INSERT =
             """
             INSERT INTO app_user (id, email, password_hash, created_at, email_verified_at, time_zone)
@@ -27,6 +28,11 @@ public class AppUserJdbcRepository implements AppUserRepository {
             """;
     private static final String MARK_EMAIL_VERIFIED =
             "UPDATE app_user SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?";
+    private static final String RESET_PASSWORD =
+            """
+            UPDATE app_user SET password_hash = ?, email_verified_at = COALESCE(email_verified_at, ?)
+            WHERE id = ?
+            """;
 
     private final JdbcTemplate jdbc;
 
@@ -40,6 +46,16 @@ public class AppUserJdbcRepository implements AppUserRepository {
     public Optional<AppUser> findById(UUID id) {
         List<AppUser> list = jdbc.query(GET_BY_ID, ROW_MAPPER, id);
         return CollectionUtils.optionalFirst(list);
+    }
+
+    @Override
+    public Optional<AppUser> findByEmailForShare(String email) {
+        return CollectionUtils.optionalFirst(jdbc.query(GET_BY_EMAIL + FOR_SHARE, ROW_MAPPER, email));
+    }
+
+    @Override
+    public Optional<AppUser> findByIdForShare(UUID id) {
+        return CollectionUtils.optionalFirst(jdbc.query(GET_BY_ID + FOR_SHARE, ROW_MAPPER, id));
     }
 
     @Override
@@ -57,6 +73,11 @@ public class AppUserJdbcRepository implements AppUserRepository {
     @Override
     public void markEmailVerified(UUID id, Instant verifiedAt) {
         jdbc.update(MARK_EMAIL_VERIFIED, Timestamp.from(verifiedAt), id);
+    }
+
+    @Override
+    public void resetPassword(UUID id, String passwordHash, Instant verifiedAt) {
+        jdbc.update(RESET_PASSWORD, passwordHash, Timestamp.from(verifiedAt), id);
     }
 
     /**

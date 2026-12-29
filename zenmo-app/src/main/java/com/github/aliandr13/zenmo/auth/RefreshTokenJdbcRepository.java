@@ -20,6 +20,7 @@ public class RefreshTokenJdbcRepository implements RefreshTokenRepository {
     private static final String GET_TOKEN = "SELECT * FROM refresh_token WHERE token_hash = ?";
     private static final String DELETE_BY_DATE = "DELETE FROM refresh_token WHERE expires_at < ?";
     private static final String DELETE_BY_ID = "DELETE FROM refresh_token WHERE id = ?";
+    private static final String DELETE_BY_USER_ID = "DELETE FROM refresh_token WHERE user_id = ?";
     private static final String INSERT =
             "INSERT INTO refresh_token (id, user_id, token_hash, expires_at, revoked_at, created_at) VALUES (?, ?, ?, ?, ?, ?)";
 
@@ -48,8 +49,13 @@ public class RefreshTokenJdbcRepository implements RefreshTokenRepository {
     }
 
     @Override
-    public void delete(RefreshToken token) {
-        jdbc.update(DELETE_BY_ID, token.getId());
+    public boolean delete(RefreshToken token) {
+        return jdbc.update(DELETE_BY_ID, token.getId()) > 0;
+    }
+
+    @Override
+    public void deleteByUserId(UUID userId) {
+        jdbc.update(DELETE_BY_USER_ID, userId);
     }
 
     private static final RowMapper<RefreshToken> ROW_MAPPER = (rs, rowNum) -> {

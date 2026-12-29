@@ -25,7 +25,8 @@ class AuthGateTest {
     /** 4 logins a minute per IP, 2 failures in 15 minutes per email, 2 registrations an hour per IP. */
     private final AuthLimitsProperties limits = new AuthLimitsProperties(
             4, Duration.ofMinutes(1), 2, Duration.ofMinutes(15), 2, Duration.ofHours(1),
-            2, Duration.ofMinutes(1), 2, Duration.ofHours(1), 3, 4, 50);
+            2, Duration.ofMinutes(1), 2, Duration.ofHours(1), 3, 4, 50,
+            new PasswordResetLimits(2, Duration.ofMinutes(1), 2, Duration.ofHours(1), 3, 4, 40));
     private final AuthGate gate = new AuthGate(true, limits, now::get);
 
     @Test
@@ -165,6 +166,75 @@ class AuthGateTest {
         assertThatThrownBy(() -> gate.verifyEmail(ip(1), confirmed::incrementAndGet))
                 .isInstanceOf(TooManyAttemptsException.class);
         assertThat(confirmed).hasValue(1);
+    }
+
+    @Test
+    void limitsResetLinksPerAddressAcrossIpsAndSpellings() {
+        AtomicInteger sent = new AtomicInteger();
+        for (int i = 0; i < 3; i++) {
+            assertThatThrownBy(() -> gate.requestPasswordReset(EMAIL, ip(1), () -> {
+                throw new ConflictException("off");
+            })).isInstanceOf(ConflictException.class); // doesn't count
+        }
+        gate.requestPasswordReset(EMAIL, ip(1), sent::incrementAndGet);
+        gate.requestPasswordReset(" User@Example.com ", ip(2), sent::incrementAndGet);
+
+        assertThatThrownBy(() -> gate.requestPasswordReset(EMAIL, ip(3), sent::incrementAndGet))
+                .isInstanceOfSatisfying(TooManyAttemptsException.class,
+                        e -> assertThat(e.getRetryAfterSeconds()).isEqualTo(3600));
+        gate.requestPasswordReset("other@example.com", ip(3), sent::incrementAndGet);
+        assertThat(sent).hasValue(3);
+    }
+
+    @Test
+    void limitsResetLinksPerAddressAndDay() {
+        AtomicInteger sent = new AtomicInteger();
+        gate.requestPasswordReset(EMAIL, ip(1), sent::incrementAndGet);
+        gate.requestPasswordReset(EMAIL, ip(1), sent::incrementAndGet);
+        now.addAndGet(Duration.ofHours(1).toNanos());
+        gate.requestPasswordReset(EMAIL, ip(1), sent::incrementAndGet);
+
+        assertThatThrownBy(() -> gate.requestPasswordReset(EMAIL, ip(2), sent::incrementAndGet))
+                .isInstanceOfSatisfying(TooManyAttemptsException.class,
+                        e -> assertThat(e.getRetryAfterSeconds()).isEqualTo(23 * 3600));
+        assertThat(sent).hasValue(3);
+    }
+
+    @Test
+    void limitsResetLinksPerIpAndDayAcrossAddresses() {
+        AtomicInteger sent = new AtomicInteger();
+        for (int i = 0; i < 4; i++) {
+            gate.requestPasswordReset("user" + i + "@example.com", ip(1), sent::incrementAndGet);
+        }
+
+        assertThatThrownBy(() -> gate.requestPasswordReset(EMAIL, ip(1), sent::incrementAndGet))
+                .isInstanceOfSatisfying(TooManyAttemptsException.class,
+                        e -> assertThat(e.getRetryAfterSeconds()).isEqualTo(24 * 3600));
+        gate.requestPasswordReset(EMAIL, ip(2), sent::incrementAndGet);
+        assertThat(sent).hasValue(5);
+    }
+
+    @Test
+    void passwordResetUnblocksTheLogin() {
+        failLogin(EMAIL, ip(1));
+        failLogin(EMAIL, ip(1));
+        assertThatThrownBy(() -> gate.login(EMAIL, ip(2), NOT_REACHED)).isInstanceOf(TooManyAttemptsException.class);
+
+        gate.resetPassword(ip(1), () -> EMAIL);
+
+        assertThat(gate.login(EMAIL, ip(2), OK)).isEqualTo("ok");
+    }
+
+    @Test
+    void limitsPasswordResetsPerIpIncludingFailures() {
+        gate.resetPassword(ip(1), () -> EMAIL);
+        assertThatThrownBy(() -> gate.resetPassword(ip(1), () -> {
+            throw new IllegalArgumentException("invalid");
+        })).isInstanceOf(IllegalArgumentException.class);
+
+        assertThatThrownBy(() -> gate.resetPassword(ip(1), NOT_REACHED))
+                .isInstanceOf(TooManyAttemptsException.class);
+        gate.resetPassword(ip(2), () -> EMAIL);
     }
 
     private void failLogin(String email, ClientIp ip) {

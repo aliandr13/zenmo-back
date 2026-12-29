@@ -1,10 +1,11 @@
 package com.github.aliandr13.zenmo.integration;
 
-import com.github.aliandr13.zenmo.auth.EmailVerificationTokenRepository;
+import com.github.aliandr13.zenmo.auth.EmailTokenRepository;
 import com.github.aliandr13.zenmo.auth.dto.EmailSettingsResponse;
 import com.github.aliandr13.zenmo.auth.dto.RegisterRequest;
 import com.github.aliandr13.zenmo.auth.dto.TokensResponse;
 import com.github.aliandr13.zenmo.auth.dto.VerifyEmailRequest;
+import com.github.aliandr13.zenmo.email.EmailType;
 import com.github.aliandr13.zenmo.email.EmailWorker;
 import com.github.aliandr13.zenmo.support.MailpitTestcontainer;
 import com.github.aliandr13.zenmo.support.PostgresTestcontainer;
@@ -52,7 +53,7 @@ class EmailVerificationIT {
     private EmailWorker worker;
 
     @Autowired
-    private EmailVerificationTokenRepository tokens;
+    private EmailTokenRepository tokens;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -117,7 +118,7 @@ class EmailVerificationIT {
         register();
         UUID userId = userId();
         Instant now = Instant.now();
-        tokens.save(userId, TokenUtils.hash("expired-" + userId), now.minusSeconds(1), now.minusSeconds(60));
+        tokens.save(userId, EmailType.VERIFY_EMAIL, TokenUtils.hash("expired-" + userId), now.minusSeconds(1), now.minusSeconds(60));
 
         assertThat(verify("expired-" + userId)).isEqualTo(400);
         assertThat(verify("unknown")).isEqualTo(400);
@@ -143,8 +144,8 @@ class EmailVerificationIT {
             String first = "first-" + i + userId;
             String second = "second-" + i + userId;
             Instant now = Instant.now();
-            tokens.save(userId, TokenUtils.hash(first), now.plusSeconds(60), now);
-            tokens.save(userId, TokenUtils.hash(second), now.plusSeconds(60), now);
+            tokens.save(userId, EmailType.VERIFY_EMAIL, TokenUtils.hash(first), now.plusSeconds(60), now);
+            tokens.save(userId, EmailType.VERIFY_EMAIL, TokenUtils.hash(second), now.plusSeconds(60), now);
 
             // One after the other: the second finds its token deleted. Never a 503 (deadlock).
             assertThat(inParallel(() -> verify(first), () -> verify(second))).containsExactlyInAnyOrder(204, 400);
@@ -267,7 +268,7 @@ class EmailVerificationIT {
     }
 
     private int tokenCount(UUID userId) {
-        return jdbc.queryForObject("SELECT count(*) FROM email_verification_token WHERE user_id = ?",
+        return jdbc.queryForObject("SELECT count(*) FROM email_token WHERE user_id = ?",
                 Integer.class, userId);
     }
 }

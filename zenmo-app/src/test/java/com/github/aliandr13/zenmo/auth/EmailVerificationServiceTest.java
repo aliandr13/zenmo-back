@@ -38,7 +38,7 @@ class EmailVerificationServiceTest {
     private static final String HASH = TokenUtils.hash("token");
 
     private final AppUserRepository users = mock(AppUserRepository.class);
-    private final EmailVerificationTokenRepository tokens = mock(EmailVerificationTokenRepository.class);
+    private final EmailTokenRepository tokens = mock(EmailTokenRepository.class);
     private final EmailOutbox outbox = mock(EmailOutbox.class);
 
     @Test
@@ -110,8 +110,8 @@ class EmailVerificationServiceTest {
     }
 
     @Test
-    void confirmsAndDeletesAllTokensOfTheUser() {
-        when(tokens.findUserId(HASH, NOW)).thenReturn(Optional.of(USER_ID));
+    void confirmsAndDeletesTheConfirmationTokensOfTheUser() {
+        when(tokens.findUserId(EmailType.VERIFY_EMAIL, HASH, NOW)).thenReturn(Optional.of(USER_ID));
         when(tokens.delete(HASH)).thenReturn(true);
 
         service(true).verify("token");
@@ -119,12 +119,12 @@ class EmailVerificationServiceTest {
         InOrder order = inOrder(users, tokens);
         order.verify(users).markEmailVerified(USER_ID, NOW); // locks the user first
         order.verify(tokens).delete(HASH);
-        order.verify(tokens).deleteByUserId(USER_ID);
+        order.verify(tokens).deleteByUserIdAndType(USER_ID, EmailType.VERIFY_EMAIL);
     }
 
     @Test
     void invalidTokenIsRejected() {
-        when(tokens.findUserId(HASH, NOW)).thenReturn(Optional.empty());
+        when(tokens.findUserId(EmailType.VERIFY_EMAIL, HASH, NOW)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service(true).verify("token")).isInstanceOf(IllegalArgumentException.class);
         verifyNoInteractions(users);
@@ -132,11 +132,11 @@ class EmailVerificationServiceTest {
 
     @Test
     void tokenUsedByAParallelRequestIsRejected() {
-        when(tokens.findUserId(HASH, NOW)).thenReturn(Optional.of(USER_ID));
+        when(tokens.findUserId(EmailType.VERIFY_EMAIL, HASH, NOW)).thenReturn(Optional.of(USER_ID));
         when(tokens.delete(HASH)).thenReturn(false);
 
         assertThatThrownBy(() -> service(true).verify("token")).isInstanceOf(IllegalArgumentException.class);
-        verify(tokens, never()).deleteByUserId(any());
+        verify(tokens, never()).deleteByUserIdAndType(any(), any());
     }
 
     private void givenUser(Instant verifiedAt) {
@@ -152,7 +152,8 @@ class EmailVerificationServiceTest {
     private EmailVerificationService service(boolean emailEnabled) {
         AuthLimitsProperties limits = new AuthLimitsProperties(
                 10, Duration.ofMinutes(1), 5, Duration.ofMinutes(15), 5, Duration.ofHours(1),
-                10, Duration.ofMinutes(1), 3, Duration.ofHours(1), 5, 10, 50);
+                10, Duration.ofMinutes(1), 3, Duration.ofHours(1), 5, 10, 50,
+                new PasswordResetLimits(10, Duration.ofMinutes(1), 3, Duration.ofHours(1), 5, 10, 40));
         return new EmailVerificationService(users, tokens, outbox,
                 new EmailProperties(emailEnabled, "no-reply@example.com", Duration.ofSeconds(10)),
                 limits, Clock.fixed(NOW, ZoneOffset.UTC));

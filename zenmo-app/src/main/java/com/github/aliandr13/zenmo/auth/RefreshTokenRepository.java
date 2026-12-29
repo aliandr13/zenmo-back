@@ -2,6 +2,7 @@ package com.github.aliandr13.zenmo.auth;
 
 import java.time.Instant;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Repository for refresh tokens.
@@ -25,6 +26,13 @@ public interface RefreshTokenRepository {
 
     /**
      * Deletes a refresh token.
+     *
+     * @return whether it still existed
      */
-    void delete(RefreshToken token);
+    boolean delete(RefreshToken token);
+
+    /**
+     * Deletes all refresh tokens of a user, which ends their sessions once the access tokens expire.
+     */
+    void deleteByUserId(UUID userId);
 }

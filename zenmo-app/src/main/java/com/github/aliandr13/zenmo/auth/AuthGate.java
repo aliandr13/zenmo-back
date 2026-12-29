@@ -15,16 +15,15 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.stereotype.Component;
 
 /**
- * Decides whether a login, registration or email confirmation may run: the registration flag and the rate limits
- * (#61). The counters are in memory, so they are per API instance and a restart resets them. Rejected attempts are
- * logged with the client IP.
+ * Decides whether a login, registration, email confirmation or password reset may run: the registration flag and the
+ * rate limits (#61). The counters are in memory, so they are per API instance and a restart resets them. Rejected
+ * attempts are logged with the client IP.
  */
 @Slf4j
 @Component
 public class AuthGate {
 
     private static final Duration DAY = Duration.ofDays(1);
-    private static final String VERIFICATION_EMAIL = "Confirmation link";
 
     private final boolean registrationEnabled;
     private final AttemptLimiter loginsByIp;
@@ -34,6 +33,10 @@ public class AuthGate {
     private final AttemptLimiter verificationEmailsByUser;
     private final AttemptLimiter dailyVerificationEmailsByUser;
     private final AttemptLimiter dailyVerificationEmailsByIp;
+    private final AttemptLimiter passwordResetsByIp;
+    private final AttemptLimiter resetEmailsByAddress;
+    private final AttemptLimiter dailyResetEmailsByAddress;
+    private final AttemptLimiter dailyResetEmailsByIp;
 
     /**
      * Constructor.
@@ -58,6 +61,12 @@ public class AuthGate {
         this.dailyVerificationEmailsByUser = new AttemptLimiter(
                 limits.verificationEmailsPerUserPerDay(), DAY, ticker);
         this.dailyVerificationEmailsByIp = new AttemptLimiter(limits.verificationEmailsPerIpPerDay(), DAY, ticker);
+        PasswordResetLimits resets = limits.passwordReset();
+        this.passwordResetsByIp = new AttemptLimiter(resets.perIp(), resets.perIpWindow(), ticker);
+        this.resetEmailsByAddress = new AttemptLimiter(
+                resets.emailsPerAddress(), resets.emailsPerAddressWindow(), ticker);
+        this.dailyResetEmailsByAddress = new AttemptLimiter(resets.emailsPerAddressPerDay(), DAY, ticker);
+        this.dailyResetEmailsByIp = new AttemptLimiter(resets.emailsPerIpPerDay(), DAY, ticker);
     }
 
     /**
@@ -120,18 +129,46 @@ public class AuthGate {
      */
     void sendVerificationEmail(UUID userId, ClientIp client, Runnable sending) {
         String user = userId.toString();
-        String ip = client.limitKey();
-        List<Runnable> undo = new ArrayList<>();
+        runWithin("Confirmation link", client, sending, List.of(
+                new Limit(verificationEmailsByUser, user, "user"),
+                new Limit(dailyVerificationEmailsByUser, user, "user"),
+                new Limit(dailyVerificationEmailsByIp, client.limitKey(), "IP")));
+    }
+
+    /**
+     * Requests a password reset link, unless the address or the client is over a limit. The limits count unknown
+     * addresses too, so they don't tell whether one is registered. A request that fails or is refused doesn't count.
+     */
+    void requestPasswordReset(String email, ClientIp client, Runnable request) {
+        String address = StringUtils.normalize(email);
+        runWithin("Password reset link", client, request, List.of(
+                new Limit(resetEmailsByAddress, address, "email"),
+                new Limit(dailyResetEmailsByAddress, address, "email"),
+                new Limit(dailyResetEmailsByIp, client.limitKey(), "IP")));
+    }
+
+    /**
+     * Resets a password, unless the client is over its limit. Clears the user's failed logins: someone who guessed
+     * until the email was blocked can log in with the new password right away.
+     *
+     * @param reset sets the password and returns the user's email
+     */
+    void resetPassword(ClientIp client, Supplier<String> reset) {
+        acquire(passwordResetsByIp, client.limitKey(), "Password reset", "IP", client);
+        failedLoginsByEmail.reset(StringUtils.normalize(reset.get()));
+    }
+
+    /** Runs an action that counts against all the limits, or against none when it fails or one of them is reached. */
+    private static void runWithin(String actionName, ClientIp client, Runnable action, List<Limit> limits) {
+        List<Limit> acquired = new ArrayList<>();
         try {
-            acquire(verificationEmailsByUser, user, VERIFICATION_EMAIL, "user", client);
-            undo.add(() -> verificationEmailsByUser.release(user));
-            acquire(dailyVerificationEmailsByUser, user, VERIFICATION_EMAIL, "user", client);
-            undo.add(() -> dailyVerificationEmailsByUser.release(user));
-            acquire(dailyVerificationEmailsByIp, ip, VERIFICATION_EMAIL, "IP", client);
-            undo.add(() -> dailyVerificationEmailsByIp.release(ip));
-            sending.run();
+            for (Limit limit : limits) {
+                acquire(limit.limiter(), limit.key(), actionName, limit.limitedBy(), client);
+                acquired.add(limit);
+            }
+            action.run();
         } catch (RuntimeException e) {
-            undo.forEach(Runnable::run);
+            acquired.forEach(limit -> limit.limiter().release(limit.key()));
             throw e;
         }
     }
@@ -142,5 +179,8 @@ public class AuthGate {
             log.warn("{} from {} rejected: too many attempts for this {}", action, client.address(), limitedBy);
             throw new TooManyAttemptsException(retryAfter);
         }
+    }
+
+    private record Limit(AttemptLimiter limiter, String key, String limitedBy) {
     }
 }

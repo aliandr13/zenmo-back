@@ -9,5 +9,8 @@ public enum EmailType {
     TEST,
 
     /** Link that confirms the user's email address. */
-    VERIFY_EMAIL
+    VERIFY_EMAIL,
+
+    /** Link that sets a new password. */
+    PASSWORD_RESET
 }
