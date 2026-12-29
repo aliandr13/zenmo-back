@@ -68,6 +68,10 @@ Migrations:
 | V6      | `statement` (drops `account.statement_balance`) |
 | V7      | `loan_payments`, `transactions.loan_payment_id` (loans) |
 | V8      | `bills` (recurring monthly bills), `transactions.bill_id` (bill payments) |
+| V9      | `email_outbox`, `email_token`, `app_user.email_verified_at` and `time_zone` (email) |
+
+Never edit a migration that has been released: production has already applied it, so Flyway's checksum check would fail
+and the API wouldn't start. Add a new version instead.
 
 The migrations create no users. For a local test user (`test@email.com`), run `dev/test-user.sql` from the parent
 `zenmo` repository after migrating (see the comment at its top).
@@ -238,6 +242,9 @@ CADDY_ACME_EMAIL=you@domain.tld
 - `ZENMO_JWT_SECRET`: at least 32 bytes, or the API doesn't start; generate it with `openssl rand -base64 48`.
 - `CADDY_ACME_EMAIL`: Let's Encrypt contact. Any address will do for local plain HTTP.
 
+Keep `.env` on the server: every `docker compose` command reads it. It holds secrets in plain text, so make it readable
+only by its owner (`chmod 600 .env`) and keep a copy in a password manager.
+
 Optional:
 
 | Variable                                 | Default             | Description                                             |
@@ -261,7 +268,8 @@ The API runs as user id 10001, so on Linux create its log directory once and giv
 mkdir -p logs/api && sudo chown 10001:10001 logs/api
 ```
 
-Start or upgrade, then check it:
+Start or upgrade, then check it. If `.env` pins `ZENMO_BACK_VERSION` / `ZENMO_UI_VERSION`, set the new versions there
+first; `docker compose up -d` also applies any other change in `.env`:
 
 ```bash
 docker compose pull
