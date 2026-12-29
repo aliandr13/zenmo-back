@@ -47,6 +47,15 @@ public class EmailOutbox {
     }
 
     /**
+     * Closes a user's emails of one type that aren't sent yet, in the caller's transaction (required). One that is
+     * being sent at this moment can still arrive, but is not retried.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void skipPending(UUID userId, EmailType type) {
+        repository.skipPending(userId, type);
+    }
+
+    /**
      * Tells how long to wait when {@code max} emails of a type were already queued within the last {@code window};
      * zero when another one is allowed. Counted in the DB, so it holds across restarts and API instances. Parallel
      * requests can exceed it slightly.

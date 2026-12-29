@@ -41,6 +41,11 @@ public interface EmailOutboxRepository {
     void markSkipped(OutboxEmail email);
 
     /**
+     * Closes a user's emails of one type that aren't sent yet, including those waiting for a retry.
+     */
+    void skipPending(UUID userId, EmailType type);
+
+    /**
      * Schedules the next attempt after a failure. Does nothing if the email was claimed again since.
      */
     void scheduleRetry(OutboxEmail email, Instant nextAttemptAt, String error);

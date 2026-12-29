@@ -49,6 +49,11 @@ public class EmailOutboxJdbcRepository implements EmailOutboxRepository {
             UPDATE email_outbox SET status = 'SKIPPED', last_error = NULL
             WHERE id = ? AND attempts = ? AND status = 'PENDING'
             """;
+    private static final String SKIP_PENDING =
+            """
+            UPDATE email_outbox SET status = 'SKIPPED', last_error = NULL
+            WHERE user_id = ? AND type = ? AND status = 'PENDING'
+            """;
     private static final String SCHEDULE_RETRY =
             """
             UPDATE email_outbox SET next_attempt_at = ?, last_error = ?
@@ -100,6 +105,11 @@ public class EmailOutboxJdbcRepository implements EmailOutboxRepository {
     @Override
     public void markSkipped(OutboxEmail email) {
         jdbc.update(MARK_SKIPPED, email.id(), email.attempts());
+    }
+
+    @Override
+    public void skipPending(UUID userId, EmailType type) {
+        jdbc.update(SKIP_PENDING, userId, type.name());
     }
 
     @Override

@@ -128,6 +128,19 @@ class PasswordResetIT {
     }
 
     @Test
+    void emailStillQueuedWhenThePasswordIsResetIsNotSent() {
+        String token = receiveLink();
+        assertThat(forgot(email)).isEqualTo(204);
+
+        assertThat(reset(token, NEW)).isEqualTo(204);
+        worker.sendDueEmails();
+
+        assertThat(resetEmailStatuses()).containsExactlyInAnyOrder("SENT", "SKIPPED");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM email_token WHERE user_id = ?",
+                Integer.class, userId())).as("no new link").isZero();
+    }
+
+    @Test
     void unknownAddressGetsTheSameAnswerAndNoEmail() {
         String unknown = "unknown-" + UUID.randomUUID() + "@example.com";
 

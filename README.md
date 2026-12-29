@@ -319,7 +319,7 @@ enabled). Users can log in without confirming. Every email has its own link; usi
 The time zone from `X-Time-Zone` is saved with the new user.
 
 A password reset link is `<zenmo.web-url>/reset-password#token=…`. Using it also confirms the address, invalidates the
-user's other links, unblocks the login after too many wrong passwords and ends all sessions: refresh tokens stop working
+user's other links (also those still queued), unblocks the login after too many wrong passwords and ends all sessions: refresh tokens stop working
 at once, access tokens when they expire (15 min). A request that couldn't be sent within an hour is dropped.
 
 ### Email settings

@@ -175,6 +175,20 @@ class EmailOutboxIT {
     }
 
     @Test
+    void skippedEmailIsNotRetriedWhenItsAttemptFails() {
+        enqueue(null);
+        OutboxEmail beingSent = claim(8).orElseThrow();
+        transaction.executeWithoutResult(status -> outbox.skipPending(user.getId(), EmailType.VERIFY_EMAIL));
+        assertThat(count("status = 'PENDING'")).as("other type").isEqualTo(1);
+
+        transaction.executeWithoutResult(status -> outbox.skipPending(user.getId(), EmailType.TEST));
+        repository.scheduleRetry(beingSent, Instant.now(), "mail server is down");
+
+        assertThat(count("status = 'SKIPPED' AND last_error IS NULL")).isEqualTo(1);
+        assertThat(claim(8)).isEmpty();
+    }
+
+    @Test
     void emailInterruptedInItsLastAttemptIsFailed() {
         enqueue(null);
         claim(1).orElseThrow();

@@ -98,6 +98,7 @@ class PasswordResetServiceTest {
         order.verify(tokens).delete(HASH);
         order.verify(tokens).deleteByUserId(USER_ID);
         order.verify(refreshTokens).deleteByUserId(USER_ID);
+        verify(outbox).skipPending(USER_ID, EmailType.PASSWORD_RESET);
     }
 
     @Test
@@ -114,7 +115,7 @@ class PasswordResetServiceTest {
         when(tokens.delete(HASH)).thenReturn(false);
 
         assertThatThrownBy(() -> service(true).reset(REQUEST)).isInstanceOf(IllegalArgumentException.class);
-        verifyNoInteractions(refreshTokens);
+        verifyNoInteractions(refreshTokens, outbox);
     }
 
     private PasswordResetService service(boolean emailEnabled) {

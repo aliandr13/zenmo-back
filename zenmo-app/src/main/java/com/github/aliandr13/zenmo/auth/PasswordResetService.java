@@ -86,6 +86,7 @@ public class PasswordResetService {
             throw new IllegalArgumentException(INVALID_LINK); // used by a parallel request meanwhile
         }
         tokens.deleteByUserId(userId); // of both types: the address is confirmed too
+        outbox.skipPending(userId, EmailType.PASSWORD_RESET); // sending one would create a new link
         refreshTokens.deleteByUserId(userId);
         log.info("Password of user {} reset", userId);
         return users.findById(userId).orElseThrow(() -> new NotFoundException("User not found")).getEmail();
