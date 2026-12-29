@@ -200,7 +200,7 @@ tag="v$(sed -nE 's|.*<revision>(.+)</revision>.*|\1|p' pom.xml)" && git tag "$ta
 ### 7. Upgrading PostgreSQL to a new major version
 
 A new major version (e.g. `postgres:18` → `postgres:19`) doesn't start on the old version's data: dump it, start the
-new version on an empty volume and restore. For the Compose stack, with the **old** `docker-compose.yml` still in place:
+new version on an empty volume and restore. Make a [manual backup](#manual-backup) first. For the Compose stack, with the **old** `docker-compose.yml` still in place:
 
 ```bash
 docker compose stop ui api
@@ -268,7 +268,7 @@ The API runs as user id 10001, so on Linux create its log directory once and giv
 mkdir -p logs/api && sudo chown 10001:10001 logs/api
 ```
 
-Start or upgrade, then check it. If `.env` pins `ZENMO_BACK_VERSION` / `ZENMO_UI_VERSION`, set the new versions there
+Start or upgrade, then check it. Before an upgrade, make a [manual backup](#manual-backup). If `.env` pins `ZENMO_BACK_VERSION` / `ZENMO_UI_VERSION`, set the new versions there
 first; `docker compose up -d` also applies any other change in `.env`:
 
 ```bash
@@ -551,12 +551,118 @@ loan is changed through its loan payment (`409` here).
 `/actuator/health` (public; `503` when the DB is unreachable). `/actuator/info` is also exposed outside the `prod`
 profile. In production Caddy publishes only the health check, as `https://zenmo.fyi/health` → `{"status":"UP"}`.
 
+### 9. Backups
+
+Every night at 08:30 UTC `zenmo-backup.timer` runs `backup/zenmo-backup.sh` on the server: `pg_dump` from the `postgres`
+container, a check that the whole dump is readable, then `restic` encrypts it and uploads it to a private Backblaze B2
+bucket. It keeps 7 daily, 4 weekly and 6 monthly backups, plus everything from the last 2 days. healthchecks.io sends an
+alert when a run fails or doesn't happen. Up to 24 hours of data can be lost. Not in the backup: `.env` and
+`/etc/zenmo-backup.env` (keep both in the password manager; **without `RESTIC_PASSWORD` the backups can't be read**).
+
+The server's B2 key has no `deleteFiles` capability, so what restic deletes is only hidden, and the bucket's lifecycle
+rule removes hidden files after 30 days. Somebody who takes over the server can't destroy the backups before that.
+
+#### Setup
+
+1. With the [B2 command line tool](https://www.backblaze.com/docs/cloud-storage-command-line-tools), create the bucket
+   (its name must be unique across Backblaze) and the server's key. The last command prints the key ID and the key, once:
+
+   ```bash
+   b2 account authorize   # with the master application key
+   b2 bucket create --lifecycle-rule \
+     '{"daysFromHidingToDeleting": 30, "daysFromUploadingToHiding": null, "fileNamePrefix": ""}' <bucket> allPrivate
+   b2 key create --bucket <bucket> zenmo-server listAllBucketNames,listBuckets,listFiles,readFiles,writeFiles
+   ```
+
+2. On healthchecks.io create a check with the cron schedule `30 8 * * *`, time zone UTC, grace time 1 hour.
+3. Copy the files of `backup/` to the server and install them there:
+
+   ```bash
+   sudo apt update && sudo apt install restic curl
+   sudo install -m 755 zenmo-backup.sh /usr/local/sbin/zenmo-backup
+   sudo install -m 644 zenmo-backup.service zenmo-backup.timer /etc/systemd/system/
+   sudo install -m 600 zenmo-backup.env.example /etc/zenmo-backup.env
+   sudo nano /etc/zenmo-backup.env
+   sudo systemctl daemon-reload
+   ```
+
+4. Create the repository (once), run the first backup, then turn the timer on:
+
+   ```bash
+   sudo bash -c 'set -a; . /etc/zenmo-backup.env; restic init'
+   sudo systemctl start zenmo-backup; sudo journalctl -u zenmo-backup -n 50 --no-pager
+   sudo systemctl enable --now zenmo-backup.timer
+   ```
+
+After a change of the script or the units, copy and install them again (not the env file).
+
+#### Manual backup
+
+Before each upgrade; the command returns when the backup is done and fails if it failed:
+
+```bash
+sudo systemctl start zenmo-backup
+```
+
+#### Restore
+
+If `docker` needs `sudo` on the server, run everything below in a root shell (`sudo -i`): `sudo diff <(…)` doesn't work.
+
+Get a dump out of the backups. `latest` can also be an ID from the list:
+
+```bash
+sudo bash -c 'set -a; . /etc/zenmo-backup.env; restic snapshots'
+(umask 077; sudo bash -c 'set -a; . /etc/zenmo-backup.env; restic dump latest /zenmodb.dump' > zenmodb.dump)
+```
+
+To test it, restore into an empty throwaway PostgreSQL and compare the row counts with prod (make a backup just before,
+so nothing has changed in between):
+
+```bash
+docker run -d --name restore-test -e POSTGRES_USER=zenmo -e POSTGRES_DB=zenmodb -e POSTGRES_PASSWORD=test postgres:19
+until docker exec restore-test pg_isready -q -h 127.0.0.1; do sleep 1; done
+docker exec -i restore-test pg_restore -U zenmo --exit-on-error -d zenmodb < zenmodb.dump
+
+counts="select relname, (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I',
+  schemaname, relname), false, true, '')))[1] from pg_stat_user_tables order by 1"
+diff <(docker exec zenmo-db psql -At -U zenmo -d zenmodb -c "$counts") \
+     <(docker exec restore-test psql -At -U zenmo -d zenmodb -c "$counts") && echo "Row counts match"
+docker rm -fv restore-test
+```
+
+To restore prod, from the directory of `docker-compose.yml`. **This replaces the current database**, so if it is still
+readable, make a manual backup first (and restore by ID, since `latest` is then the new one):
+
+```bash
+docker compose stop ui api
+docker compose exec -T postgres sh -c 'dropdb -U "$POSTGRES_USER" --force "$POSTGRES_DB"'
+docker compose exec -T postgres sh -c 'createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
+docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" --exit-on-error -d "$POSTGRES_DB"' < zenmodb.dump
+docker compose up -d
+```
+
+On a new server, first start only the database (`docker compose up -d --wait postgres`) and restore as above. Delete
+`zenmodb.dump` afterwards: it is not encrypted.
+
+#### Recover deleted backups
+
+If the backups were deleted from a compromised server, revoke its key in the B2 console first. Then, within 30 days and
+on another computer, copy the bucket as it was before that moment with [rclone](https://rclone.org/b2/) and a new
+read-only key, and use the copy as the repository:
+
+```bash
+export RCLONE_B2_ACCOUNT=<key ID> RCLONE_B2_KEY=<key>
+rclone copy --b2-version-at "2026-12-31 12:00:00" :b2:<bucket> ./zenmo-repo
+restic -r ./zenmo-repo snapshots
+```
+
 ## Project structure
 
 ```
 zenmo-back/
 ├── zenmo-app/          # Spring Boot API (Jetty), Dockerfile of the API image
 ├── zenmo-migrate/      # Standalone Flyway migration JAR + SQL migrations, Dockerfile of the migration image
+├── backup/             # Nightly database backup: script, systemd units, settings example
 ├── Dockerfile          # symlink to zenmo-app/Dockerfile
 └── Dockerfile.migrate  # symlink to zenmo-migrate/Dockerfile
 
