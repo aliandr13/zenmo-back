@@ -107,6 +107,11 @@ Key properties:
 | `zenmo.auth-limits.verification-emails-per-user-per-day` | `5` | Confirmation links requested per user in 24 h |
 | `zenmo.auth-limits.verification-emails-per-ip-per-day` | `10` | Confirmation links requested per client IP in 24 h |
 | `zenmo.auth-limits.verification-emails-per-day` | `50` | All confirmation emails in 24 h, registrations included; counted in the DB. Beyond it, users are registered without the email |
+| `zenmo.auth-limits.password-reset.per-ip` / `…-window` | `10` / `1m` | Password resets per client IP |
+| `zenmo.auth-limits.password-reset.emails-per-address` / `…-window` | `3` / `1h` | Reset links requested per email address, registered or not |
+| `zenmo.auth-limits.password-reset.emails-per-address-per-day` | `5` | The same in 24 h |
+| `zenmo.auth-limits.password-reset.emails-per-ip-per-day` | `10` | Reset links requested per client IP in 24 h |
+| `zenmo.auth-limits.password-reset.emails-per-day` | `40` | All password reset emails in 24 h; counted in the DB. Beyond it, a request gets a 429 |
 | `zenmo.cors.allowed-origins`    | localhost and 127.0.0.1, ports 5173 and 3000 (prod: `https://zenmo.fyi`) | Origins that may call the API from a browser, comma-separated; env `ZENMO_CORS_ALLOWED_ORIGINS` |
 | `zenmo.default-time-zone`       | `${ZENMO_DEFAULT_TIME_ZONE:}`   | Zone for "today" when a request has no `X-Time-Zone` header (empty = the server's zone, UTC in Docker) |
 | `zenmo.mail.enabled`            | `${ZENMO_MAIL_ENABLED:false}` (dev: `true`) | `false` = emails are neither queued nor sent |
@@ -290,9 +295,11 @@ The refresh token rotates on every refresh; the previous one stops working.
 
 | Method | Path                 | Auth | Description                                                                                    |
 |--------|----------------------|------|------------------------------------------------------------------------------------------------|
-| `GET`  | `/api/auth/config`   | No   | `{ "registrationEnabled" }`: whether sign-up is open                                           |
+| `GET`  | `/api/auth/config`   | No   | `{ "registrationEnabled", "passwordResetEnabled" }`: whether sign-up is open, and whether a forgotten password can be reset (email is on) |
 | `POST` | `/api/auth/register` | No   | Body: `{ "email", "password" }` (password 8–200 chars); returns `{ "accessToken", "refreshToken" }`. 409 if the email is taken, 403 if registration is closed, 429 over the limit |
 | `POST` | `/api/auth/verify-email` | No | Body: `{ "token" }` from the confirmation link; 204. 400 if it is invalid, expired (24 h) or used, 429 over the limit |
+| `POST` | `/api/auth/forgot-password` | No | Body: `{ "email" }`; emails a reset link if the address is registered. Always 204, so it doesn't tell whether it is. 409 if email is turned off, 429 over a limit |
+| `POST` | `/api/auth/reset-password` | No | Body: `{ "token", "newPassword" }` (password 8–200 chars); 204. 400 if the token is invalid, expired (30 min) or used, 429 over the limit |
 | `POST` | `/api/auth/login`    | No   | Same body/response. 401 for wrong credentials, 429 over the limit                              |
 | `POST` | `/api/auth/refresh`  | No   | Body `{ "refreshToken" }` or the `zenmo_refresh` cookie (body wins); returns new tokens + cookie. 401 if missing/invalid/expired/revoked |
 | `POST` | `/api/auth/logout`   | No   | Body `{ "refreshToken" }` or the cookie; revokes the token, clears the cookie; always 204        |
@@ -310,6 +317,10 @@ with the IP; after deploying, check there that real client IPs appear and not th
 Registering also queues an email with a confirmation link, `<zenmo.web-url>/confirm-email#token=…` (only while email is
 enabled). Users can log in without confirming. Every email has its own link; using one invalidates the user's others.
 The time zone from `X-Time-Zone` is saved with the new user.
+
+A password reset link is `<zenmo.web-url>/reset-password#token=…`. Using it also confirms the address, invalidates the
+user's other links, unblocks the login after too many wrong passwords and ends all sessions: refresh tokens stop working
+at once, access tokens when they expire (15 min). A request that couldn't be sent within an hour is dropped.
 
 ### Email settings
 

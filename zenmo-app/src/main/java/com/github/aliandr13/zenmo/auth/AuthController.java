@@ -1,9 +1,11 @@
 package com.github.aliandr13.zenmo.auth;
 
 import com.github.aliandr13.zenmo.auth.dto.AuthConfigResponse;
+import com.github.aliandr13.zenmo.auth.dto.ForgotPasswordRequest;
 import com.github.aliandr13.zenmo.auth.dto.LoginRequest;
 import com.github.aliandr13.zenmo.auth.dto.RefreshRequest;
 import com.github.aliandr13.zenmo.auth.dto.RegisterRequest;
+import com.github.aliandr13.zenmo.auth.dto.ResetPasswordRequest;
 import com.github.aliandr13.zenmo.auth.dto.TokensResponse;
 import com.github.aliandr13.zenmo.auth.dto.VerifyEmailRequest;
 import com.github.aliandr13.zenmo.security.AuthFacade;
@@ -21,7 +23,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * REST controller for auth (config, register, verify email, login, refresh, logout, me).
+ * REST controller for auth (config, register, verify email, forgot and reset password, login, refresh,
+ * logout, me).
  *
  * <p>Tokens are returned in the JSON body (used by the iOS app). The refresh token is also set as an
  * HttpOnly cookie (used by the web UI, which never stores it in JavaScript-readable storage).
@@ -33,6 +36,7 @@ public class AuthController {
 
     private final AuthService authService;
     private final EmailVerificationService verificationService;
+    private final PasswordResetService passwordResetService;
     private final AuthGate authGate;
     private final AuthFacade authFacade;
     private final RefreshTokenCookies refreshCookies;
@@ -40,21 +44,25 @@ public class AuthController {
     /**
      * Constructor.
      */
-    public AuthController(AuthService authService, EmailVerificationService verificationService, AuthGate authGate,
-                          AuthFacade authFacade, RefreshTokenCookies refreshCookies) {
+    public AuthController(AuthService authService, EmailVerificationService verificationService,
+                          PasswordResetService passwordResetService, AuthGate authGate, AuthFacade authFacade,
+                          RefreshTokenCookies refreshCookies) {
         this.authService = authService;
         this.verificationService = verificationService;
+        this.passwordResetService = passwordResetService;
         this.authGate = authGate;
         this.authFacade = authFacade;
         this.refreshCookies = refreshCookies;
     }
 
     /**
-     * Returns the public settings, so the web UI knows at runtime whether to offer registration.
+     * Returns the public settings, so the web UI knows at runtime whether to offer registration and
+     * password reset.
      */
     @GetMapping("/config")
     public ResponseEntity<AuthConfigResponse> config() {
-        return ResponseEntity.ok(new AuthConfigResponse(authGate.isRegistrationEnabled()));
+        return ResponseEntity.ok(new AuthConfigResponse(
+                authGate.isRegistrationEnabled(), passwordResetService.isEnabled()));
     }
 
     /**
@@ -76,6 +84,29 @@ public class AuthController {
     public ResponseEntity<Void> verifyEmail(
             @Valid @RequestBody VerifyEmailRequest request, HttpServletRequest httpRequest) {
         authGate.verifyEmail(ClientIp.of(httpRequest), () -> verificationService.verify(request.token()));
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * Emails a password reset link if the address is registered. The answer doesn't tell whether it is: always 204,
+     * 409 when the API doesn't send email, 429 over a limit (per address, per client IP or all reset emails).
+     */
+    @PostMapping("/forgot-password")
+    public ResponseEntity<Void> forgotPassword(
+            @Valid @RequestBody ForgotPasswordRequest request, HttpServletRequest httpRequest) {
+        authGate.requestPasswordReset(request.email(), ClientIp.of(httpRequest),
+                () -> passwordResetService.requestReset(request.email()));
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * Sets a new password with the token from the link and ends all sessions of the user. 400 when the token is
+     * invalid, expired or used, 429 over the limit per client IP.
+     */
+    @PostMapping("/reset-password")
+    public ResponseEntity<Void> resetPassword(
+            @Valid @RequestBody ResetPasswordRequest request, HttpServletRequest httpRequest) {
+        authGate.resetPassword(ClientIp.of(httpRequest), () -> passwordResetService.reset(request));
         return ResponseEntity.noContent().build();
     }
 

@@ -53,7 +53,7 @@ class MigrationsIT {
                 ResultSet rs = st.executeQuery(
                         "SELECT count(*), bool_and(success) FROM flyway_schema_history WHERE version IS NOT NULL")) {
             rs.next();
-            assertThat(rs.getInt(1)).isEqualTo(9);
+            assertThat(rs.getInt(1)).isEqualTo(10);
             assertThat(rs.getBoolean(2)).isTrue();
         }
     }
@@ -235,6 +235,15 @@ class MigrationsIT {
     @Test
     void verificationTokenHashIsUnique() throws SQLException {
         String insert = "INSERT INTO email_verification_token (user_id, token_hash, expires_at) VALUES ('"
+                + TEST_USER + "', 'hash', now())";
+        execute(insert);
+
+        assertSqlState("23505", () -> execute(insert));
+    }
+
+    @Test
+    void passwordResetTokenHashIsUnique() throws SQLException {
+        String insert = "INSERT INTO password_reset_token (user_id, token_hash, expires_at) VALUES ('"
                 + TEST_USER + "', 'hash', now())";
         execute(insert);
 

@@ -20,12 +20,14 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -37,6 +39,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -150,7 +153,7 @@ class AuthServiceTest {
         given(authenticationManager.authenticate(any(Authentication.class))).willReturn(auth);
 
         AppUser user = new AppUser(UUID.randomUUID(), "user@example.com", "hashed", Instant.now(), null, null);
-        given(users.findByEmail("user@example.com")).willReturn(Optional.of(user));
+        given(users.findByEmailForShare("user@example.com")).willReturn(Optional.of(user));
         given(jwtService.generateAccessToken(user.getId(), user.getEmail())).willReturn("access-token");
 
         TokensResponse tokens = authService.login(request);
@@ -164,7 +167,7 @@ class AuthServiceTest {
         LoginRequest request = new LoginRequest("missing@example.com", "password123");
         Authentication auth = new UsernamePasswordAuthenticationToken("missing@example.com", "password123");
         given(authenticationManager.authenticate(any(Authentication.class))).willReturn(auth);
-        given(users.findByEmail("missing@example.com")).willReturn(Optional.empty());
+        given(users.findByEmailForShare("missing@example.com")).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> authService.login(request))
                 .isInstanceOf(NotFoundException.class)
@@ -180,7 +183,7 @@ class AuthServiceTest {
         given(jwtProperties.refreshTtlSeconds()).willReturn(3600L);
 
         AppUser user = new AppUser(userId, "user@example.com", "hashed", Instant.now(), null, null);
-        given(users.findById(userId)).willReturn(Optional.of(user));
+        given(users.findByIdForShare(userId)).willReturn(Optional.of(user));
         given(jwtService.generateAccessToken(userId, "user@example.com")).willReturn("access-token");
 
         TokensResponse tokens = authService.refresh("raw-refresh-token");
@@ -188,6 +191,35 @@ class AuthServiceTest {
         assertThat(tokens.accessToken()).isEqualTo("access-token");
         assertThat(tokens.refreshToken()).isNotBlank();
         verify(refreshTokens).delete(eq(stored));
+    }
+
+    @Test
+    void refreshThrowsWhenAPasswordResetDeletedTheTokenMeanwhile() {
+        UUID userId = UUID.randomUUID();
+        RefreshToken stored = new RefreshToken(UUID.randomUUID(), userId, "hash",
+                Instant.now().plusSeconds(3600), null, Instant.now());
+        given(refreshTokens.findByTokenHash(any(String.class))).willReturn(Optional.of(stored), Optional.empty());
+        given(users.findByIdForShare(userId)).willReturn(Optional.of(
+                new AppUser(userId, "user@example.com", "hashed", Instant.now(), null, null)));
+
+        assertThatThrownBy(() -> authService.refresh("raw-refresh-token"))
+                .isInstanceOf(InvalidRefreshTokenException.class);
+        verify(refreshTokens, never()).save(any());
+    }
+
+    @Test
+    void loginLocksTheUserBeforeThePasswordCheck() {
+        given(users.findByEmailForShare("user@example.com")).willReturn(Optional.of(
+                new AppUser(UUID.randomUUID(), "user@example.com", "hashed", Instant.now(), null, null)));
+        willThrow(new BadCredentialsException("bad")).given(authenticationManager).authenticate(any());
+
+        assertThatThrownBy(() -> authService.login(new LoginRequest(" User@Example.com", "wrong")))
+                .isInstanceOf(BadCredentialsException.class);
+
+        InOrder order = inOrder(users, authenticationManager);
+        order.verify(users).findByEmailForShare("user@example.com");
+        order.verify(authenticationManager).authenticate(any());
+        verifyNoInteractions(refreshTokens);
     }
 
     @Test

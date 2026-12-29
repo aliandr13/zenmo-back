@@ -1,8 +1,11 @@
 package com.github.aliandr13.zenmo.auth;
 
+import com.github.aliandr13.zenmo.auth.dto.AuthConfigResponse;
+import com.github.aliandr13.zenmo.auth.dto.ForgotPasswordRequest;
 import com.github.aliandr13.zenmo.auth.dto.LoginRequest;
 import com.github.aliandr13.zenmo.auth.dto.RefreshRequest;
 import com.github.aliandr13.zenmo.auth.dto.RegisterRequest;
+import com.github.aliandr13.zenmo.auth.dto.ResetPasswordRequest;
 import com.github.aliandr13.zenmo.auth.dto.TokensResponse;
 import com.github.aliandr13.zenmo.auth.dto.VerifyEmailRequest;
 import com.github.aliandr13.zenmo.security.AuthFacade;
@@ -36,6 +39,9 @@ class AuthControllerTest {
     private EmailVerificationService verificationService;
 
     @Mock
+    private PasswordResetService passwordResetService;
+
+    @Mock
     private AuthFacade authFacade;
 
     private AuthController authController;
@@ -45,21 +51,24 @@ class AuthControllerTest {
         RefreshTokenCookies cookies = new RefreshTokenCookies(
                 new RefreshCookieProperties("zenmo_refresh", "/api/auth", true),
                 new JwtProperties("secret", "issuer", 900, 3600));
-        authController = new AuthController(authService, verificationService, authGate(true), authFacade, cookies);
+        authController = new AuthController(authService, verificationService, passwordResetService, authGate(true), authFacade, cookies);
     }
 
     private static AuthGate authGate(boolean registrationEnabled) {
         return new AuthGate(registrationEnabled, new AuthLimitsProperties(
                 10, Duration.ofMinutes(1), 5, Duration.ofMinutes(15), 5, Duration.ofHours(1), 1, Duration.ofMinutes(1),
-                3, Duration.ofHours(1), 5, 10, 50));
+                3, Duration.ofHours(1), 5, 10, 50,
+                new PasswordResetLimits(10, Duration.ofMinutes(1), 3, Duration.ofHours(1), 5, 10, 40)));
     }
 
     @Test
-    void configTellsWhetherRegistrationIsEnabled() {
-        assertThat(authController.config().getBody().registrationEnabled()).isTrue();
+    void configTellsWhatIsEnabled() {
+        assertThat(authController.config().getBody()).isEqualTo(new AuthConfigResponse(true, false));
 
-        AuthController closed = new AuthController(authService, verificationService, authGate(false), authFacade, null);
-        assertThat(closed.config().getBody().registrationEnabled()).isFalse();
+        given(passwordResetService.isEnabled()).willReturn(true);
+        AuthController closed = new AuthController(
+                authService, verificationService, passwordResetService, authGate(false), authFacade, null);
+        assertThat(closed.config().getBody()).isEqualTo(new AuthConfigResponse(false, true));
     }
 
     private static String setCookie(ResponseEntity<?> response) {
@@ -91,6 +100,30 @@ class AuthControllerTest {
                 .isInstanceOf(TooManyAttemptsException.class);
 
         verify(verificationService).verify("token");
+    }
+
+    @Test
+    void forgotPasswordIsLimitedPerAddress() {
+        ForgotPasswordRequest request = new ForgotPasswordRequest("test@example.com");
+        for (int i = 0; i < 3; i++) {
+            assertThat(authController.forgotPassword(request, new MockHttpServletRequest()).getStatusCode().value())
+                    .isEqualTo(204);
+        }
+
+        assertThatThrownBy(() -> authController.forgotPassword(request, new MockHttpServletRequest()))
+                .isInstanceOf(TooManyAttemptsException.class);
+        verify(passwordResetService, times(3)).requestReset("test@example.com");
+    }
+
+    @Test
+    void resetPasswordSetsTheNewPassword() {
+        ResetPasswordRequest request = new ResetPasswordRequest("token", "new-password");
+        given(passwordResetService.reset(request)).willReturn("test@example.com");
+
+        assertThat(authController.resetPassword(request, new MockHttpServletRequest()).getStatusCode().value())
+                .isEqualTo(204);
+
+        verify(passwordResetService).reset(request);
     }
 
     @Test

@@ -5,7 +5,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 /**
- * Rate limits of login, registration and email confirmation: at most this many attempts per key in a window.
+ * Rate limits of login, registration, email confirmation and password reset: at most this many attempts per key in a
+ * window.
  *
  * @param loginsPerIp                login attempts from one client IP
  * @param loginsPerIpWindow          window of {@code loginsPerIp}
@@ -21,6 +22,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param verificationEmailsPerIpPerDay   confirmation links requested from one client IP in 24 h, by any user
  * @param verificationEmailsPerDay        all confirmation emails in 24 h, including those of registrations; at least 1.
  *                                        Keeps abuse from using up the mail provider's quota
+ * @param passwordReset                   limits of password resets
  */
 @ConfigurationProperties(prefix = "zenmo.auth-limits")
 public record AuthLimitsProperties(
@@ -36,6 +38,7 @@ public record AuthLimitsProperties(
         @DefaultValue("1h") Duration verificationEmailsPerUserWindow,
         @DefaultValue("5") int verificationEmailsPerUserPerDay,
         @DefaultValue("10") int verificationEmailsPerIpPerDay,
-        @DefaultValue("50") int verificationEmailsPerDay
+        @DefaultValue("50") int verificationEmailsPerDay,
+        @DefaultValue PasswordResetLimits passwordReset
 ) {
 }

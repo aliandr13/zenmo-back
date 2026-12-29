@@ -14,12 +14,12 @@ import com.github.aliandr13.zenmo.utils.StringUtils;
 import com.github.aliandr13.zenmo.utils.TokenUtils;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -61,20 +61,15 @@ public class AuthService {
     }
 
     /**
-     * Authenticates and returns tokens.
+     * Authenticates and returns tokens. The user is locked before the password check, so a parallel password reset
+     * either makes the old password fail here or runs afterwards and deletes the new session.
      */
     @Transactional
     public TokensResponse login(LoginRequest request) {
-        Authentication auth = authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(
-                        StringUtils.normalize(request.email()),
-                        request.password()
-                )
-        );
-
-        String email = auth.getName();
-        AppUser user = users.findByEmail(email).orElseThrow(() -> new NotFoundException("User not found"));
-        return issueTokens(user);
+        String email = StringUtils.normalize(request.email());
+        Optional<AppUser> user = users.findByEmailForShare(email);
+        authenticationManager.authenticate(new UsernamePasswordAuthenticationToken(email, request.password()));
+        return issueTokens(user.orElseThrow(() -> new NotFoundException("User not found")));
     }
 
     /**
@@ -90,7 +85,12 @@ public class AuthService {
             throw new InvalidRefreshTokenException("Refresh token expired or revoked");
         }
 
-        AppUser user = users.findById(stored.getUserId()).orElseThrow(() -> new NotFoundException("User not found"));
+        AppUser user = users.findByIdForShare(stored.getUserId())
+                .orElseThrow(() -> new NotFoundException("User not found"));
+        // Read again now that the user is locked: a password reset may have deleted the token while this waited
+        if (refreshTokens.findByTokenHash(hash).isEmpty()) {
+            throw new InvalidRefreshTokenException("Refresh token expired or revoked");
+        }
 
         // Rotate token: delete old and issue new
         refreshTokens.delete(stored);

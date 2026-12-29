@@ -44,6 +44,6 @@ class RegistrationClosedIT {
                 .retrieve()
                 .body(AuthConfigResponse.class);
 
-        assertThat(config).isEqualTo(new AuthConfigResponse(false));
+        assertThat(config).isEqualTo(new AuthConfigResponse(false, false));
     }
 }
