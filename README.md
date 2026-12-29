@@ -296,12 +296,12 @@ The refresh token rotates on every refresh; the previous one stops working.
 | Method | Path                 | Auth | Description                                                                                    |
 |--------|----------------------|------|------------------------------------------------------------------------------------------------|
 | `GET`  | `/api/auth/config`   | No   | `{ "registrationEnabled", "passwordResetEnabled" }`: whether sign-up is open, and whether a forgotten password can be reset (email is on) |
-| `POST` | `/api/auth/register` | No   | Body: `{ "email", "password" }` (password 8–200 chars); returns `{ "accessToken", "refreshToken" }`. 409 if the email is taken, 403 if registration is closed, 429 over the limit |
+| `POST` | `/api/auth/register` | No   | Body: `{ "email", "password" }` (password: at least 8 characters, at most 72 bytes in UTF-8); returns `{ "accessToken", "refreshToken" }`. 409 if the email is taken, 403 if registration is closed, 429 over the limit |
 | `POST` | `/api/auth/verify-email` | No | Body: `{ "token" }` from the confirmation link; 204. 400 if it is invalid, expired (24 h) or used, 429 over the limit |
 | `POST` | `/api/auth/forgot-password` | No | Body: `{ "email" }`; emails a reset link if the address is registered. Always 204, so it doesn't tell whether it is. 409 if email is turned off, 429 over a limit |
-| `POST` | `/api/auth/reset-password` | No | Body: `{ "token", "newPassword" }` (password 8–200 chars); 204. 400 if the token is invalid, expired (30 min) or used, 429 over the limit |
+| `POST` | `/api/auth/reset-password` | No | Body: `{ "token", "newPassword" }` (password: at least 8 characters, at most 72 bytes in UTF-8); 204. 400 if the token is invalid, expired (30 min) or used, 429 over the limit |
 | `POST` | `/api/auth/login`    | No   | Same body/response. 401 for wrong credentials, 429 over the limit                              |
-| `POST` | `/api/auth/refresh`  | No   | Body `{ "refreshToken" }` or the `zenmo_refresh` cookie (body wins); returns new tokens + cookie. 401 if missing/invalid/expired/revoked |
+| `POST` | `/api/auth/refresh`  | No   | Body `{ "refreshToken" }` or the `zenmo_refresh` cookie (body wins); returns new tokens + cookie. 401 if missing/invalid/expired/revoked, or already used, also by a parallel request |
 | `POST` | `/api/auth/logout`   | No   | Body `{ "refreshToken" }` or the cookie; revokes the token, clears the cookie; always 204        |
 | `GET`  | `/api/auth/me`       | Yes  | Current user                                                                                   |
 

@@ -103,6 +103,7 @@ class PasswordResetIT {
         String token = receiveLink();
 
         assertThat(reset(token, "short")).isEqualTo(400);
+        assertThat(reset(token, "ж".repeat(37))).as("74 bytes").isEqualTo(400);
         assertThat(reset(token, NEW)).isEqualTo(204);
 
         assertThat(refresh()).as("old session").isEqualTo(401);
@@ -121,10 +122,11 @@ class PasswordResetIT {
         String second = receiveLink();
         assertThat(second).isNotEqualTo(first);
 
-        assertThat(reset(first, NEW)).isEqualTo(204);
+        String longest = "ж".repeat(36);
+        assertThat(reset(first, longest)).as("72 bytes").isEqualTo(204);
 
         assertThat(reset(second, "another-password")).isEqualTo(400);
-        assertThat(login(NEW)).isEqualTo(200);
+        assertThat(login(longest)).isEqualTo(200);
     }
 
     @Test
