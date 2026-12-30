@@ -277,8 +277,11 @@ docker compose up -d
 curl https://zenmo.fyi/health   # {"status":"UP"}; 503 = database down, 502 = API down
 ```
 
-With the database down the `503` takes about 5 s, so give an uptime monitor a longer timeout (e.g. 10 s). For local plain
-HTTP, mount `Caddyfile.dev` as described in the `zenmo-ui` README.
+`Started` in the output of Docker Compose only means that the container runs, so always check `/health`. The containers
+keep the full paths of the files they mount: after moving the folder of `docker-compose.yml`, run `docker compose up -d`
+there to recreate them (`start` and `restart` keep the old paths).
+
+For local plain HTTP, mount `Caddyfile.dev` as described in the `zenmo-ui` README.
 
 ## API overview
 
@@ -655,6 +658,25 @@ export RCLONE_B2_ACCOUNT=<key ID> RCLONE_B2_KEY=<key>
 rclone copy --b2-version-at "2026-12-31 12:00:00" :b2:<bucket> ./zenmo-repo
 restic -r ./zenmo-repo snapshots
 ```
+
+### 10. Monitoring
+
+[UptimeRobot](https://uptimerobot.com) requests `https://zenmo.fyi/health` from outside every 5 minutes and sends an
+email when the site goes down and when it is up again. One request covers DNS, HTTPS, Caddy, the API and the database:
+
+| Answer      | Meaning                                                                      |
+|-------------|------------------------------------------------------------------------------|
+| `200`       | Everything is up: `{"status":"UP"}`                                          |
+| `502`       | Caddy is up, but the API is down or still starting                           |
+| `503`       | The API is up, but can't reach the database                                  |
+| No answer   | The server, DNS, HTTPS or Caddy (`ui` container) is down                     |
+
+- The `503` takes about 5 s, so the monitor's timeout must be at least 10 s.
+- An alert can take more than 5 minutes: up to 5 until the next check, then the re-checks and the email. The recovery
+  email also waits for the next check. A shorter outage can be missed.
+- Pause the monitor during an upgrade to avoid a false alert, and resume it afterwards.
+- Not covered: a web UI that Caddy doesn't serve or that is broken in the browser, and the expiry date of the certificate
+  (Caddy renews it by itself). The nightly backup has its own alert, see [Backups](#9-backups).
 
 ## Project structure
 
