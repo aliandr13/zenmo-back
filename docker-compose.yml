@@ -18,11 +18,19 @@
 
 name: zenmo
 
+# Docker never rotates console logs by default. This keeps at most 30 MB per container; every service must use it.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres:
     image: postgres:19
     container_name: zenmo-db
     restart: unless-stopped
+    logging: *default-logging
     command: [ "postgres", "-c", "config_file=/etc/postgresql/postgresql.conf" ]
 
     environment:
@@ -56,12 +64,14 @@ services:
       postgres:
         condition: service_healthy
     restart: "no"
+    logging: *default-logging
     networks:
       - internal
 
   api:
     image: ghcr.io/aliandr13/zenmo-back:${ZENMO_BACK_VERSION:-latest}
     restart: unless-stopped
+    logging: *default-logging
     environment:
       JAVA_TOOL_OPTIONS: >-
         -Xms256m
@@ -123,6 +133,7 @@ services:
   ui:
     image: ghcr.io/aliandr13/zenmo-ui:${ZENMO_UI_VERSION:-latest}
     restart: unless-stopped
+    logging: *default-logging
     environment:
       # Let's Encrypt contact; Caddy doesn't start with an empty one. Any address will do with Caddyfile.dev
       CADDY_ACME_EMAIL: ${CADDY_ACME_EMAIL:?ACME email must be set}
